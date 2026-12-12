@@ -3,6 +3,7 @@ export type PortalPage =
   | 'submit-refund'
   | 'my-requests'
   | 'help-center'
+  | 'support-chat'
   | 'profile';
 
 export type RefundStatus =

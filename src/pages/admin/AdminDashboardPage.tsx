@@ -138,16 +138,6 @@ export function AdminDashboardPage() {
           </Card>
         </div>
 
-        <Card className="space-y-2">
-          <h2 className="text-base font-semibold text-[#0F172A]">
-            Next Phases Ready
-          </h2>
-          <p className="text-sm text-slate-600">
-            Authentication and role-based access control are active. Refund queue triage,
-            AI policy review, and customer management modules can now be mounted securely
-            under <code className="rounded bg-slate-100 px-1.5 py-0.5 text-xs">/api/admin/*</code>.
-          </p>
-        </Card>
       </main>
     </div>
   );

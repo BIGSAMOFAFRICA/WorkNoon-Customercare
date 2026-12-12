@@ -54,18 +54,36 @@ authRouter.post('/register', authRateLimiter, async (req: Request, res: Response
 
     const passwordHash = await hashPassword(password);
 
-    // Always force role to CUSTOMER on public registration
-    const user = await prisma.user.create({
-      data: {
-        email,
-        passwordHash,
-        fullName,
-        company: company || null,
-        phone: phone || null,
-        role: 'CUSTOMER',
-        tier: 'Worknoon Standard',
-      },
-      select: SAFE_USER_SELECT,
+    // Always force role to CUSTOMER on public registration and create linked Customer profile
+    const user = await prisma.$transaction(async (tx) => {
+      const createdUser = await tx.user.create({
+        data: {
+          email,
+          passwordHash,
+          fullName,
+          company: company || null,
+          phone: phone || null,
+          role: 'CUSTOMER',
+          tier: 'Worknoon Standard',
+        },
+        select: SAFE_USER_SELECT,
+      });
+
+      await tx.customer.create({
+        data: {
+          userId: createdUser.id,
+          addressLine1: 'Address not provided',
+          city: 'San Francisco',
+          state: 'CA',
+          postalCode: '94105',
+          country: 'USA',
+          phone: phone || null,
+          company: company || null,
+          tier: 'Worknoon Standard',
+        },
+      });
+
+      return createdUser;
     });
 
     const token = signAuthToken({ sub: user.id, role: user.role });

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { PortalLayout } from './components/layout/PortalLayout';
 import { useAuth } from './context/AuthContext';
@@ -6,7 +6,6 @@ import {
   FAQ_ITEMS,
   HELP_ARTICLES,
   MOCK_CUSTOMER,
-  MOCK_ELIGIBLE_ORDERS,
   MOCK_REFUND_REQUESTS,
   SUPPORT_CATEGORIES,
 } from './data/mockData';
@@ -19,6 +18,9 @@ import { HomePage } from './pages/HomePage';
 import { MyRequestsPage } from './pages/MyRequestsPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { SubmitRefundPage } from './pages/SubmitRefundPage';
+import { SupportChatPage } from './pages/SupportChatPage';
+import { customerApi, type OrderRecord } from './services/customerApi';
+import { refundApi, type RefundRecord } from './services/refundApi';
 import type {
   CustomerProfile,
   PortalPage,
@@ -27,6 +29,74 @@ import type {
 } from './types/portal';
 
 type AuthScreen = 'customer-login' | 'customer-register' | 'admin-login';
+
+function mapRefundRecordToUi(r: RefundRecord): RefundRequest {
+  const statusMap: Record<RefundRecord['decisionOutcome'], RefundRequest['status']> = {
+    APPROVED: 'approved',
+    DENIED: 'declined',
+    ESCALATED: 'under_review',
+  };
+
+  const reasonLabelMap: Record<RefundRecord['reason'], string> = {
+    DAMAGED_ITEM: 'Item arrived damaged',
+    WRONG_ITEM: 'Wrong item delivered',
+    NEVER_ARRIVED: 'Package never arrived',
+    DUPLICATE_CHARGE: 'Duplicate billing charge',
+    SUBSCRIPTION_CANCEL: 'Subscription cancellation',
+    QUALITY_ISSUE: 'Product quality issue',
+    OTHER: 'Other issue',
+  };
+
+  return {
+    id: r.requestNumber,
+    orderId: r.order.orderNumber,
+    itemName: r.product.name,
+    category: r.product.category,
+    amount: Number(r.requestedAmount),
+    currency: 'USD',
+    reason: 'damaged_item',
+    reasonLabel: reasonLabelMap[r.reason] ?? r.reason,
+    status: statusMap[r.decisionOutcome],
+    submittedAt: new Date(r.createdAt).toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    }),
+    updatedAt: new Date(r.updatedAt).toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    }),
+    estimatedResolution:
+      r.decisionOutcome === 'APPROVED'
+        ? '1–3 business days'
+        : r.decisionOutcome === 'DENIED'
+          ? 'Closed'
+          : 'Pending specialist review',
+    payoutMethod: r.order.paymentMethod,
+    customerNotes: r.explanation,
+    aiSummary: r.decisionExplanation,
+    timeline: [
+      {
+        id: 't1',
+        label: 'Request submitted',
+        timestamp: new Date(r.createdAt).toLocaleTimeString('en-US', {
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+        completed: true,
+      },
+      {
+        id: 't2',
+        label: `Policy evaluation: ${r.decisionOutcome}`,
+        timestamp: r.policyRulesTriggered.join(', '),
+        completed: true,
+        current: r.requiresHumanReview,
+        note: r.decisionExplanation,
+      },
+    ],
+  };
+}
 
 export function App() {
   const { user, isLoading, logout } = useAuth();
@@ -50,23 +120,50 @@ export function App() {
   );
   const [customerProfile, setCustomerProfile] =
     useState<CustomerProfile>(MOCK_CUSTOMER);
+  const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [ordersError, setOrdersError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (user && user.role === 'CUSTOMER') {
+  const loadCustomerData = useCallback(async () => {
+    if (!user || user.role !== 'CUSTOMER') return;
+
+    setOrdersLoading(true);
+    setOrdersError(null);
+
+    try {
+      const [profileRes, ordersRes, refundsRes] = await Promise.all([
+        customerApi.getMyProfile(),
+        customerApi.getMyOrders(),
+        refundApi.getMyRefunds(),
+      ]);
+
+      const c = profileRes.customer;
       setCustomerProfile((prev) => ({
         ...prev,
-        id: user.id,
-        fullName: user.fullName,
-        email: user.email,
-        company: user.company ?? prev.company,
-        phone: user.phone ?? prev.phone,
-        location: user.location ?? prev.location,
-        tier: user.tier,
-        defaultPayoutMethod: user.defaultPayoutMethod,
-        backupPayoutMethod: user.backupPayoutMethod,
+        id: c.id,
+        fullName: c.user.fullName,
+        email: c.user.email,
+        company: c.company ?? prev.company,
+        phone: c.phone ?? prev.phone,
+        location: `${c.city}, ${c.state}`,
+        tier: c.tier,
+        defaultPayoutMethod: c.defaultPayoutMethod,
+        backupPayoutMethod: c.backupPayoutMethod,
       }));
+      setOrders(ordersRes.orders);
+      setRequests(refundsRes.refunds.map(mapRefundRecordToUi));
+    } catch (err) {
+      setOrdersError(
+        err instanceof Error ? err.message : 'Unable to load your order history.'
+      );
+    } finally {
+      setOrdersLoading(false);
     }
   }, [user]);
+
+  useEffect(() => {
+    void loadCustomerData();
+  }, [loadCustomerData]);
 
   if (isLoading) {
     return (
@@ -127,9 +224,10 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleSubmitMockRequest = (newRequest: RefundRequest) => {
-    setRequests((prev) => [newRequest, ...prev]);
-    setSelectedRequestId(newRequest.id);
+  const handleRefundSubmitted = (refund: RefundRecord) => {
+    const mapped = mapRefundRecordToUi(refund);
+    setRequests((prev) => [mapped, ...prev]);
+    setSelectedRequestId(mapped.id);
   };
 
   return (
@@ -146,15 +244,20 @@ export function App() {
           categories={SUPPORT_CATEGORIES}
           recentRequests={requests}
           faqs={FAQ_ITEMS}
+          orders={orders}
+          ordersLoading={ordersLoading}
+          ordersError={ordersError}
+          onRetryOrders={() => void loadCustomerData()}
           onNavigate={handleNavigate}
         />
       )}
 
       {currentPage === 'submit-refund' && (
         <SubmitRefundPage
-          eligibleOrders={MOCK_ELIGIBLE_ORDERS}
+          orders={orders}
+          ordersLoading={ordersLoading}
           presetReason={presetReason}
-          onSubmitMockRequest={handleSubmitMockRequest}
+          onRefundSubmitted={handleRefundSubmitted}
           onNavigate={(page) => handleNavigate(page)}
         />
       )}
@@ -181,6 +284,8 @@ export function App() {
           onUpdateProfile={setCustomerProfile}
         />
       )}
+
+      {currentPage === 'support-chat' && <SupportChatPage />}
     </PortalLayout>
   );
 }

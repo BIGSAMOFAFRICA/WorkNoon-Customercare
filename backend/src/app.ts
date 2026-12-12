@@ -6,6 +6,10 @@ import { env } from './config/env.ts';
 import { adminRouter } from './routes/admin.routes.ts';
 import { authRouter } from './routes/auth.routes.ts';
 import { customerRouter } from './routes/customer.routes.ts';
+import { customersRouter } from './routes/customers.routes.ts';
+import { ordersRouter } from './routes/orders.routes.ts';
+import { refundsRouter } from './routes/refunds.routes.ts';
+import { chatRouter } from './routes/chat.routes.ts';
 
 export function createApp() {
   const app = express();
@@ -28,7 +32,11 @@ export function createApp() {
 
   app.use('/api/auth', authRouter);
   app.use('/api/customer', customerRouter);
+  app.use('/api/customers', customersRouter);
+  app.use('/api/orders', ordersRouter);
+  app.use('/api/refunds', refundsRouter);
   app.use('/api/admin', adminRouter);
+  app.use('/api/chat', chatRouter);
 
   return app;
 }

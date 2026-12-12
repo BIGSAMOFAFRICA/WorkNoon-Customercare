@@ -10,7 +10,9 @@ import {
   ShieldCheck,
   Truck,
 } from 'lucide-react';
+import { OrderHistorySection } from '../components/orders/OrderHistorySection';
 import { StatusBadge } from '../components/ui/Badge';
+import type { OrderRecord } from '../services/customerApi';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import type {
@@ -26,6 +28,10 @@ interface HomePageProps {
   categories: SupportCategory[];
   recentRequests: RefundRequest[];
   faqs: FaqItem[];
+  orders: OrderRecord[];
+  ordersLoading: boolean;
+  ordersError: string | null;
+  onRetryOrders: () => void;
   onNavigate: (page: PortalPage, options?: { presetReason?: RefundReason; requestId?: string }) => void;
 }
 
@@ -43,6 +49,10 @@ export function HomePage({
   categories,
   recentRequests,
   faqs,
+  orders,
+  ordersLoading,
+  ordersError,
+  onRetryOrders,
   onNavigate,
 }: HomePageProps) {
   const [openFaqId, setOpenFaqId] = useState<string | null>(faqs[0]?.id ?? null);
@@ -133,6 +143,14 @@ export function HomePage({
           })}
         </div>
       </section>
+
+      {/* Live Order History from /api/customers/me/orders */}
+      <OrderHistorySection
+        orders={orders}
+        isLoading={ordersLoading}
+        error={ordersError}
+        onRetry={onRetryOrders}
+      />
 
       {/* Recent Refund Requests + Help & FAQ */}
       <div className="grid gap-6 lg:grid-cols-12">

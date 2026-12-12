@@ -11,6 +11,54 @@ enum UserRole {
   ADMIN
 }
 
+enum OrderStatus {
+  PENDING
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+enum RefundReason {
+  DAMAGED_ITEM
+  WRONG_ITEM
+  NEVER_ARRIVED
+  DUPLICATE_CHARGE
+  SUBSCRIPTION_CANCEL
+  QUALITY_ISSUE
+  OTHER
+}
+
+enum DecisionOutcome {
+  APPROVED
+  DENIED
+  ESCALATED
+}
+
+enum HumanReviewStatus {
+  NOT_REQUIRED
+  PENDING_REVIEW
+  REVIEWED
+}
+
+enum AiAnalysisStatus {
+  PENDING
+  ANALYSING
+  AVAILABLE
+  FAILED
+}
+
+enum AiRecommendation {
+  APPROVE
+  DENY
+  ESCALATE
+}
+
+enum ChatRole {
+  USER
+  ASSISTANT
+}
+
 model User {
   id                  String   @id @default(cuid())
   email               String   @unique
@@ -27,5 +75,179 @@ model User {
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
+  customer Customer?
+
   @@index([role])
+}
+
+model Customer {
+  id                  String   @id @default(cuid())
+  userId              String   @unique
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  addressLine1        String
+  city                String
+  state               String
+  postalCode          String
+  country             String   @default("USA")
+  phone               String?
+  company             String?
+  tier                String   @default("Worknoon Standard")
+  defaultPayoutMethod String   @default("Original Payment Method")
+  backupPayoutMethod  String   @default("Worknoon Wallet Credit (Instant)")
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  orders         Order[]
+  refundRequests RefundRequest[]
+  chatConversations ChatConversation[]
+
+  @@index([userId])
+}
+
+model Product {
+  id          String   @id @default(cuid())
+  sku         String   @unique
+  name        String
+  description String
+  category    String
+  price       Decimal  @db.Decimal(10, 2)
+  isFinalSale Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  orderItems     OrderItem[]
+  refundRequests RefundRequest[]
+
+  @@index([category])
+}
+
+model Order {
+  id              String      @id @default(cuid())
+  orderNumber     String      @unique
+  customerId      String
+  customer        Customer    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  orderDate       DateTime
+  status          OrderStatus @default(DELIVERED)
+  subtotal        Decimal     @db.Decimal(10, 2)
+  total           Decimal     @db.Decimal(10, 2)
+  currency        String      @default("USD")
+  paymentMethod   String
+  shippingAddress String
+  notes           String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  items          OrderItem[]
+  refundRequests RefundRequest[]
+
+  @@index([customerId, orderDate(sort: Desc)])
+  @@index([status])
+}
+
+model OrderItem {
+  id                String   @id @default(cuid())
+  orderId           String
+  order             Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId         String
+  product           Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  quantity          Int
+  unitPrice         Decimal  @db.Decimal(10, 2)
+  lineTotal         Decimal  @db.Decimal(10, 2)
+  itemConditionNote String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  refundRequests RefundRequest[]
+
+  @@unique([orderId, productId])
+  @@index([orderId])
+  @@index([productId])
+}
+
+model RefundRequest {
+  id                   String            @id @default(cuid())
+  requestNumber        String            @unique
+  customerId           String
+  customer             Customer          @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  orderId              String
+  order                Order             @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderItemId          String
+  orderItem            OrderItem         @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  productId            String
+  product              Product           @relation(fields: [productId], references: [id], onDelete: Restrict)
+  reason               RefundReason
+  explanation          String
+  requestedAmount      Decimal           @db.Decimal(10, 2)
+  approvedAmount       Decimal?          @db.Decimal(10, 2)
+  decisionOutcome      DecisionOutcome
+  decisionExplanation  String
+  policyRulesTriggered String[]
+  requiresHumanReview  Boolean           @default(false)
+  humanReviewStatus    HumanReviewStatus @default(NOT_REQUIRED)
+  reviewedById         String?
+  reviewedByName       String?
+  reviewedAt           DateTime?
+  adminNotes           String?
+  aiAnalysisStatus     AiAnalysisStatus @default(PENDING)
+  aiAnalyzedAt         DateTime?
+  aiSummary            String?
+  aiDetectedIssue      String?
+  aiExtractedDetails   Json?
+  aiMissingInformation Json?
+  aiRiskFlags          Json?
+  aiRecommendation     AiRecommendation?
+  aiExplanation        String?
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+
+  auditLogs AuditLog[]
+
+  @@unique([orderId, orderItemId])
+  @@index([customerId, createdAt(sort: Desc)])
+  @@index([decisionOutcome])
+}
+
+model AuditLog {
+  id                   String           @id @default(cuid())
+  refundRequestId      String?
+  refundRequest        RefundRequest?   @relation(fields: [refundRequestId], references: [id], onDelete: SetNull)
+  customerId           String
+  action               String
+  decisionOutcome      DecisionOutcome?
+  policyRulesTriggered String[]
+  details              String?
+  adminId              String?
+  adminName            String?
+  previousOutcome      DecisionOutcome?
+  newOutcome           DecisionOutcome?
+  previousReviewStatus HumanReviewStatus?
+  newReviewStatus      HumanReviewStatus?
+  adminNotes           String?
+  createdAt            DateTime         @default(now())
+
+  @@index([refundRequestId])
+  @@index([customerId, createdAt(sort: Desc)])
+}
+
+model ChatConversation {
+  id         String        @id @default(cuid())
+  customerId String
+  customer   Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  title      String        @default("New conversation")
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+  messages   ChatMessage[]
+
+  @@index([customerId, updatedAt(sort: Desc)])
+}
+
+model ChatMessage {
+  id             String           @id @default(cuid())
+  conversationId String
+  conversation   ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           ChatRole
+  content        String
+  createdAt      DateTime         @default(now())
+
+  @@index([conversationId, createdAt])
 }

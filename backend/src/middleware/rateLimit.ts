@@ -10,3 +10,14 @@ export const authRateLimiter = rateLimit({
     error: 'Too many authentication attempts. Please try again in a few minutes.',
   },
 });
+
+export const chatRateLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  limit: 30,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  skip: () => process.env.NODE_ENV === 'test',
+  message: {
+    error: 'Too many chat requests. Please wait a few minutes before trying again.',
+  },
+});

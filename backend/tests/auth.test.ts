@@ -32,10 +32,9 @@ function pickSelect(user: StoredUser, select?: Record<string, boolean>) {
   return result;
 }
 
-vi.mock('../src/lib/prisma.ts', () => ({
-  prisma: {
-    user: {
-      findUnique: vi.fn(
+vi.mock('../src/lib/prisma.ts', () => {
+  const userDelegate = {
+    findUnique: vi.fn(
         async ({
           where,
           select,
@@ -112,9 +111,26 @@ vi.mock('../src/lib/prisma.ts', () => ({
           return all.filter((u) => u.role === where.role).length;
         }
       ),
+  };
+
+  const customerDelegate = {
+    create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+      id: `cust_${idCounter++}`,
+      ...data,
+    })),
+  };
+
+  return {
+    prisma: {
+      user: userDelegate,
+      customer: customerDelegate,
+      $transaction: vi.fn(
+        async (fn: (tx: { user: typeof userDelegate; customer: typeof customerDelegate }) => Promise<unknown>) =>
+          fn({ user: userDelegate, customer: customerDelegate })
+      ),
     },
-  },
-}));
+  };
+});
 
 import { createApp } from '../src/app.ts';
 import { hashPassword } from '../src/utils/password.ts';

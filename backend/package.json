@@ -10,5 +10,12 @@
     "db:migrate": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts",
     "test": "vitest run"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.14",
+    "tsx": "^4.23.15"
+  },
+  "dependencies": {
+    "@google/genai": "^3.9.0"
   }
 }
