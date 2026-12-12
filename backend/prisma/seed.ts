@@ -87,6 +87,14 @@ const PRODUCTS_SEED = [
     price: 129.0,
     isFinalSale: false,
   },
+  {
+    sku: 'WN-HW-107',
+    name: '4K Conference Display System',
+    description: 'High-value demonstration product for administrator-review workflows.',
+    category: 'Workspace Hardware',
+    price: 650.0,
+    isFinalSale: false,
+  },
 ];
 
 const SYNTHETIC_CUSTOMERS = [
@@ -285,6 +293,8 @@ interface OrderSeedSpec {
     itemConditionNote?: string;
   }>;
 }
+
+const highValueOrderDate = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
 
 const ORDERS_SEED: OrderSeedSpec[] = [
   // Elena Vance (recent, older, damaged, multi-item, final-sale)
@@ -563,6 +573,15 @@ const ORDERS_SEED: OrderSeedSpec[] = [
     paymentMethod: 'Mastercard •••• 7310',
     items: [{ sku: 'WN-SW-202', quantity: 1 }],
   },
+  {
+    orderNumber: 'WN-90650',
+    customerEmail: 'elena.vance@northstar-ops.com',
+    orderDate: highValueOrderDate,
+    status: 'DELIVERED',
+    paymentMethod: 'Visa •••• 4821',
+    notes: 'Synthetic high-value review demonstration order.',
+    items: [{ sku: 'WN-HW-107', quantity: 1 }],
+  },
 ];
 
 async function main() {
@@ -573,9 +592,13 @@ async function main() {
   const adminPassword = process.env.ADMIN_PASSWORD;
   const adminName = process.env.ADMIN_NAME || 'Worknoon Admin';
 
-  if (!adminPassword || adminPassword.length < 12) {
+  if (
+    !adminPassword ||
+    adminPassword.length < 12 ||
+    (isProduction && /replace-with|change-me|placeholder/i.test(adminPassword))
+  ) {
     throw new Error(
-      'ADMIN_PASSWORD must be set in environment variables and be at least 12 characters long.'
+      'ADMIN_PASSWORD must be a unique value of at least 12 characters.'
     );
   }
 
@@ -598,6 +621,11 @@ async function main() {
       isDemoAccount: !isProduction,
     },
   });
+
+  if (isProduction) {
+    console.log('Production seed complete: synthetic customers and orders were skipped.');
+    return;
+  }
 
   // 2. Seed Products (idempotent by SKU)
   const productBySku = new Map<string, { id: string; price: number }>();

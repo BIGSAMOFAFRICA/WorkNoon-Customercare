@@ -73,10 +73,17 @@ describe('Phase 6: Admin refund and customer management', () => {
     const product = await prisma.product.findFirst({
       where: { isFinalSale: false },
     });
+    const finalSaleProduct = await prisma.product.findFirst({
+      where: { isFinalSale: true },
+    });
     expect(customer).not.toBeNull();
     expect(product).not.toBeNull();
+    expect(finalSaleProduct).not.toBeNull();
 
-    const createPendingRefund = async (label: string) => {
+    const createPendingRefund = async (
+      label: string,
+      selectedProduct = product!
+    ) => {
       const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       const order = await prisma.order.create({
         data: {
@@ -90,7 +97,7 @@ describe('Phase 6: Admin refund and customer management', () => {
           shippingAddress: 'Test address',
           items: {
             create: {
-              productId: product!.id,
+              productId: selectedProduct.id,
               quantity: 1,
               unitPrice: 30,
               lineTotal: 30,
@@ -107,17 +114,21 @@ describe('Phase 6: Admin refund and customer management', () => {
           customerId: customer!.id,
           orderId: order.id,
           orderItemId: order.items[0].id,
-          productId: product!.id,
+          productId: selectedProduct.id,
           reason: 'DAMAGED_ITEM',
           explanation: `Test workflow request for ${label}.`,
           requestedAmount: 30,
           decisionOutcome: 'PENDING_REVIEW',
           decisionExplanation: 'Awaiting administrator review.',
-          policyRulesTriggered: [],
+          policyRulesTriggered: selectedProduct.isFinalSale
+            ? ['FINAL_SALE_INELIGIBLE']
+            : [],
           requiresHumanReview: true,
           humanReviewStatus: 'PENDING_REVIEW',
-          policyDecisionOutcome: 'APPROVED',
-          policyDecisionExplanation: 'Within the configured test policy window.',
+          policyDecisionOutcome: selectedProduct.isFinalSale ? 'DENIED' : 'APPROVED',
+          policyDecisionExplanation: selectedProduct.isFinalSale
+            ? 'Final-sale items are not eligible.'
+            : 'Within the configured test policy window.',
         },
       });
       testRefundIds.push(refund.id);
@@ -137,6 +148,19 @@ describe('Phase 6: Admin refund and customer management', () => {
       .patch(`/api/admin/refunds/${approveTarget.id}/review`)
       .send({ action: 'DENY', reason: 'A later conflicting decision.' });
     expect(duplicate.status).toBe(409);
+
+    const finalSaleTarget = await createPendingRefund(
+      'final-sale restriction',
+      finalSaleProduct!
+    );
+    const blockedApproval = await adminAgent
+      .patch(`/api/admin/refunds/${finalSaleTarget.id}/review`)
+      .send({ action: 'APPROVE' });
+    expect(blockedApproval.status).toBe(409);
+    const stillPending = await prisma.refundRequest.findUniqueOrThrow({
+      where: { id: finalSaleTarget.id },
+    });
+    expect(stillPending.decisionOutcome).toBe('PENDING_REVIEW');
 
     const denyTarget = await createPendingRefund('rejection');
     const deny = await adminAgent

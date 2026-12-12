@@ -42,7 +42,7 @@ export function verifyAuthToken(token: string): AuthTokenPayload {
 export function getAuthCookieOptions(): CookieOptions {
   return {
     httpOnly: true,
-    secure: isProduction,
+    secure: env.COOKIE_SECURE ?? isProduction,
     sameSite: 'lax',
     path: '/',
     maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
@@ -56,7 +56,7 @@ export function setAuthCookie(res: Response, token: string): void {
 export function clearAuthCookie(res: Response): void {
   res.clearCookie(AUTH_COOKIE_NAME, {
     httpOnly: true,
-    secure: isProduction,
+    secure: env.COOKIE_SECURE ?? isProduction,
     sameSite: 'lax',
     path: '/',
   });
