@@ -8,7 +8,7 @@ export type ApiRefundReason =
   | 'OTHER';
 
 export type DecisionOutcome = 'APPROVED' | 'DENIED' | 'ESCALATED';
-export type AiAnalysisStatus = 'PENDING' | 'ANALYSING' | 'AVAILABLE' | 'FAILED';
+export type AiAnalysisStatus = 'PENDING' | 'ANALYSING' | 'EXTRACTING' | 'AVAILABLE' | 'FAILED';
 export type AiRecommendation = 'APPROVE' | 'DENY' | 'ESCALATE';
 
 export interface RefundRecord {
@@ -84,5 +84,18 @@ export const refundApi = {
       throw new Error(data.error || 'Unable to load refund requests');
     }
     return data as { refunds: RefundRecord[] };
+  },
+
+  async getRefund(id: string): Promise<{ refund: RefundRecord }> {
+    const res = await fetch(`/api/refunds/${encodeURIComponent(id)}`, {
+      method: 'GET',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || 'Unable to load refund analysis');
+    }
+    return data as { refund: RefundRecord };
   },
 };

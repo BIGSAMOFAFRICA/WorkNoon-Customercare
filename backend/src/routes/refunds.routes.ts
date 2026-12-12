@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma.ts';
 import { requireAuth, requireRole } from '../middleware/auth.ts';
 import { evaluateRefundPolicy } from '../services/refundPolicy.ts';
+import { analyseRefundWithGemini } from '../services/refundAiAnalysis.ts';
 
 export const refundsRouter = Router();
 
@@ -26,6 +27,99 @@ const createRefundSchema = z.object({
     .min(10, 'Please provide at least 10 characters explaining the issue')
     .max(2000, 'Explanation must not exceed 2000 characters'),
 });
+
+async function runRefundAiAnalysis(params: {
+  refundId: string;
+  customerId: string;
+  customerName: string;
+  reason: z.infer<typeof createRefundSchema>['reason'];
+  explanation: string;
+  orderNumber: string;
+  orderDate: Date;
+  orderStatus: 'PENDING' | 'PROCESSING' | 'SHIPPED' | 'DELIVERED' | 'CANCELLED';
+  productName: string;
+  productSku: string;
+  productCategory: string;
+  isFinalSale: boolean;
+  requestedAmount: number;
+}) {
+  try {
+    await prisma.refundRequest.update({
+      where: { id: params.refundId },
+      data: { aiAnalysisStatus: 'ANALYSING' },
+    });
+
+    const analysis = await analyseRefundWithGemini({
+      customerName: params.customerName,
+      reason: params.reason,
+      explanation: params.explanation,
+      orderNumber: params.orderNumber,
+      orderDate: params.orderDate.toISOString(),
+      orderStatus: params.orderStatus,
+      productName: params.productName,
+      productSku: params.productSku,
+      productCategory: params.productCategory,
+      isFinalSale: params.isFinalSale,
+      requestedAmount: params.requestedAmount,
+    });
+
+    await prisma.refundRequest.update({
+      where: { id: params.refundId },
+      data: { aiAnalysisStatus: 'EXTRACTING' },
+    });
+
+    await prisma.$transaction([
+      prisma.refundRequest.update({
+        where: { id: params.refundId },
+        data: {
+          aiAnalysisStatus: 'AVAILABLE',
+          aiAnalyzedAt: new Date(),
+          aiSummary: analysis.summary,
+          aiDetectedIssue: analysis.detected_issue,
+          aiExtractedDetails: analysis.extracted_details,
+          aiMissingInformation: analysis.missing_information,
+          aiRiskFlags: analysis.risk_flags,
+          aiRecommendation: analysis.recommendation,
+          aiExplanation: analysis.explanation,
+        },
+      }),
+      prisma.auditLog.create({
+        data: {
+          refundRequestId: params.refundId,
+          customerId: params.customerId,
+          action: 'GEMINI_REFUND_ANALYSIS_AVAILABLE',
+          policyRulesTriggered: [],
+          details: `Advisory recommendation: ${analysis.recommendation}. Deterministic policy outcome is unchanged.`,
+        },
+      }),
+    ]);
+  } catch (error) {
+    console.error('Refund Gemini analysis failed:', error);
+    await prisma.$transaction([
+      prisma.refundRequest.update({
+        where: { id: params.refundId },
+        data: {
+          aiAnalysisStatus: 'FAILED',
+          aiAnalyzedAt: new Date(),
+          aiSummary: null,
+          aiDetectedIssue: null,
+          aiRecommendation: null,
+          aiExplanation:
+            'Gemini AI analysis is unavailable. The deterministic refund policy result remains final.',
+        },
+      }),
+      prisma.auditLog.create({
+        data: {
+          refundRequestId: params.refundId,
+          customerId: params.customerId,
+          action: 'GEMINI_REFUND_ANALYSIS_FAILED',
+          policyRulesTriggered: [],
+          details: 'Gemini unavailable or returned invalid analysis. Deterministic policy evaluation completed.',
+        },
+      }),
+    ]);
+  }
+}
 
 // POST /api/refunds — Submit & deterministically evaluate a refund request
 refundsRouter.post('/', async (req: Request, res: Response) => {
@@ -156,6 +250,22 @@ refundsRouter.post('/', async (req: Request, res: Response) => {
       });
 
       return refund;
+    });
+
+    void runRefundAiAnalysis({
+      refundId: createdRefund.id,
+      customerId: customer.id,
+      customerName: req.user!.fullName,
+      reason,
+      explanation,
+      orderNumber: order.orderNumber,
+      orderDate: order.orderDate,
+      orderStatus: order.status,
+      productName: orderItem.product.name,
+      productSku: orderItem.product.sku,
+      productCategory: orderItem.product.category,
+      isFinalSale: orderItem.product.isFinalSale,
+      requestedAmount: trustedAmount,
     });
 
     res.status(201).json({ refund: createdRefund });

@@ -44,6 +44,7 @@ enum HumanReviewStatus {
 enum AiAnalysisStatus {
   PENDING
   ANALYSING
+  EXTRACTING
   AVAILABLE
   FAILED
 }

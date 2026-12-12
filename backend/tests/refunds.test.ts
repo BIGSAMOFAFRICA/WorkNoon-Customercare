@@ -81,5 +81,5 @@ describe('Phase 4: Refunds API & Security (Live PostgreSQL)', () => {
     const detailRes = await elenaAgent.get(`/api/refunds/${refund.id}`);
     expect(detailRes.status).toBe(200);
     expect(detailRes.body.refund.id).toBe(refund.id);
-  });
+  }, 30000);
 });

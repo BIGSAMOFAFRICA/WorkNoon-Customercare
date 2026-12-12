@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react';
+import type { HTMLAttributes, ReactNode } from 'react';
 
-interface CardProps {
+interface CardProps extends HTMLAttributes<HTMLDivElement> {
   children: ReactNode;
   className?: string;
   padding?: 'none' | 'sm' | 'md' | 'lg';
@@ -13,9 +13,10 @@ const PADDING_CLASSES = {
   lg: 'p-6 sm:p-8',
 };
 
-export function Card({ children, className = '', padding = 'md' }: CardProps) {
+export function Card({ children, className = '', padding = 'md', ...props }: CardProps) {
   return (
     <div
+      {...props}
       className={`rounded-xl border border-slate-200/90 bg-white shadow-xs ${PADDING_CLASSES[padding]} ${className}`}
     >
       {children}

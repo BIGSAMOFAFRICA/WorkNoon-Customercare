@@ -47,6 +47,14 @@ function extractJsonObject(text: string): unknown {
   return JSON.parse(cleaned);
 }
 
+export function parseRefundAiAnalysisText(text: string): RefundAiAnalysis {
+  const parsed = aiAnalysisSchema.safeParse(extractJsonObject(text));
+  if (!parsed.success) {
+    throw new Error('Gemini analysis did not match the required schema');
+  }
+  return parsed.data;
+}
+
 export async function analyseRefundWithGemini(
   input: RefundAiInput
 ): Promise<RefundAiAnalysis> {
@@ -98,10 +106,5 @@ Use ESCALATE for missing evidence, conflict, suspicious indicators, or uncertain
     throw new Error('Gemini returned an empty response');
   }
 
-  const parsed = aiAnalysisSchema.safeParse(extractJsonObject(text));
-  if (!parsed.success) {
-    throw new Error('Gemini analysis did not match the required schema');
-  }
-
-  return parsed.data;
+  return parseRefundAiAnalysisText(text);
 }

@@ -118,6 +118,30 @@ export function SubmitRefundPage({
     }
   }, [orders, selectedOrderId]);
 
+  useEffect(() => {
+    if (!submittedRefund) return;
+    if (submittedRefund.aiAnalysisStatus === 'AVAILABLE' || submittedRefund.aiAnalysisStatus === 'FAILED') {
+      return;
+    }
+
+    let active = true;
+    const poll = async () => {
+      try {
+        const { refund } = await refundApi.getRefund(submittedRefund.id);
+        if (active) setSubmittedRefund(refund);
+      } catch {
+        // Keep the submitted refund visible; the next poll will retry.
+      }
+    };
+
+    void poll();
+    const interval = window.setInterval(() => void poll(), 1500);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [submittedRefund?.id, submittedRefund?.aiAnalysisStatus]);
+
   const selectedOrder = orders.find((o) => o.id === selectedOrderId);
   const selectedItem =
     selectedOrder?.items.find((i) => i.id === selectedItemId) ??
@@ -156,6 +180,70 @@ export function SubmitRefundPage({
   };
 
   if (submittedRefund) {
+    if (
+      submittedRefund.aiAnalysisStatus === 'PENDING' ||
+      submittedRefund.aiAnalysisStatus === 'ANALYSING' ||
+      submittedRefund.aiAnalysisStatus === 'EXTRACTING'
+    ) {
+      const stage = submittedRefund.aiAnalysisStatus;
+      return (
+        <div className="mx-auto max-w-2xl py-6">
+          <Card padding="lg" className="space-y-6">
+            <div className="text-center space-y-3">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-indigo-200 bg-indigo-50">
+                <div className="h-7 w-7 animate-spin rounded-full border-2 border-indigo-600 border-t-transparent" />
+              </div>
+              <h1 className="text-2xl font-semibold text-[#0F172A]">
+                Analysing your refund request
+              </h1>
+              <p className="text-sm text-slate-600">
+                Your request is safely saved. Gemini is processing it now while our policy engine remains the final authority.
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              {[
+                { label: 'Refund request received', active: true, complete: true },
+                { label: 'Gemini AI analysing customer complaint', active: stage === 'PENDING' || stage === 'ANALYSING', complete: stage === 'EXTRACTING' },
+                { label: 'Extracting relevant information', active: stage === 'EXTRACTING', complete: false },
+                { label: 'Checking deterministic refund policy', active: false, complete: true },
+                { label: 'Determining human review requirement', active: false, complete: true },
+              ].map((item) => (
+                <div
+                  key={item.label}
+                  className={`flex items-center gap-3 rounded-xl border px-4 py-3 text-sm ${
+                    item.active
+                      ? 'border-indigo-200 bg-indigo-50 text-indigo-800'
+                      : item.complete
+                        ? 'border-emerald-100 bg-emerald-50/60 text-slate-700'
+                        : 'border-slate-200 bg-slate-50 text-slate-400'
+                  }`}
+                >
+                  {item.complete ? (
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                  ) : item.active ? (
+                    <Clock className="h-4 w-4 shrink-0 animate-pulse" />
+                  ) : (
+                    <Clock className="h-4 w-4 shrink-0" />
+                  )}
+                  <span className="font-medium">{item.label}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm">
+              <div className="flex justify-between gap-4">
+                <span className="text-slate-500">Request Number</span>
+                <span className="font-semibold text-[#0F172A]">
+                  {submittedRefund.requestNumber}
+                </span>
+              </div>
+            </div>
+          </Card>
+        </div>
+      );
+    }
+
     const outcome = submittedRefund.decisionOutcome;
     const outcomeConfig =
       outcome === 'APPROVED'
@@ -254,6 +342,51 @@ export function SubmitRefundPage({
               </div>
             )}
           </div>
+
+          {submittedRefund.aiAnalysisStatus === 'AVAILABLE' ? (
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-4 text-sm space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <p className="font-semibold text-indigo-900">Gemini AI Assessment</p>
+                <span className="rounded-full border border-indigo-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+                  Advisory: {submittedRefund.aiRecommendation}
+                </span>
+              </div>
+              {submittedRefund.aiSummary && (
+                <p className="text-slate-700">{submittedRefund.aiSummary}</p>
+              )}
+              {submittedRefund.aiDetectedIssue && (
+                <p className="text-slate-600">
+                  <span className="font-medium text-slate-800">Detected issue:</span>{' '}
+                  {submittedRefund.aiDetectedIssue}
+                </p>
+              )}
+              {submittedRefund.aiMissingInformation && submittedRefund.aiMissingInformation.length > 0 && (
+                <p className="text-slate-600">
+                  <span className="font-medium text-slate-800">Missing information:</span>{' '}
+                  {submittedRefund.aiMissingInformation.join('; ')}
+                </p>
+              )}
+              {submittedRefund.aiRiskFlags && submittedRefund.aiRiskFlags.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {submittedRefund.aiRiskFlags.map((flag) => (
+                    <span key={flag} className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] text-amber-800">
+                      {flag}
+                    </span>
+                  ))}
+                </div>
+              )}
+              <p className="text-xs text-indigo-800">
+                AI analysis is an assessment, not the final approval or denial. The deterministic Worknoon policy decision shown above is final.
+              </p>
+            </div>
+          ) : submittedRefund.aiAnalysisStatus === 'FAILED' ? (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+              <p className="font-semibold">Gemini AI analysis unavailable</p>
+              <p className="mt-1">
+                Your refund request was saved and the deterministic policy evaluation completed normally. An administrator can review it.
+              </p>
+            </div>
+          ) : null}
 
           <div className="flex flex-col justify-center gap-3 sm:flex-row">
             <Button onClick={() => onNavigate('my-requests')}>
