@@ -10,6 +10,7 @@ import { customersRouter } from './routes/customers.routes.ts';
 import { ordersRouter } from './routes/orders.routes.ts';
 import { refundsRouter } from './routes/refunds.routes.ts';
 import { chatRouter } from './routes/chat.routes.ts';
+import { notificationsRouter } from './routes/notifications.routes.ts';
 
 export function createApp() {
   const app = express();
@@ -37,6 +38,7 @@ export function createApp() {
   app.use('/api/refunds', refundsRouter);
   app.use('/api/admin', adminRouter);
   app.use('/api/chat', chatRouter);
+  app.use('/api/notifications', notificationsRouter);
 
   return app;
 }

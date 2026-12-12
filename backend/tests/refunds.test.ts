@@ -117,7 +117,9 @@ describe('Phase 4: Refunds API & Security (Live PostgreSQL)', () => {
     createdRefundIds.push(refund.id);
 
     expect(Number(refund.requestedAmount)).toBe(Number(testItem.lineTotal));
-    expect(refund.decisionOutcome).toBe('ESCALATED');
+    expect(refund.decisionOutcome).toBe(
+      refund.policyDecisionOutcome === 'ESCALATED' ? 'ESCALATED' : 'PENDING_REVIEW'
+    );
     expect(refund.humanReviewStatus).toBe('PENDING_REVIEW');
     expect(refund.requiresHumanReview).toBe(true);
 
@@ -131,5 +133,59 @@ describe('Phase 4: Refunds API & Security (Live PostgreSQL)', () => {
     const detailRes = await testAgent.get(`/api/refunds/${refund.id}`);
     expect(detailRes.status).toBe(200);
     expect(detailRes.body.refund.id).toBe(refund.id);
+    expect(detailRes.body.refund.decisionOutcome).not.toBe('APPROVED');
+    expect(detailRes.body.refund.decisionOutcome).not.toBe('DENIED');
+
+    const adminAgent = request.agent(app);
+    const adminLogin = await adminAgent.post('/api/auth/admin/login').send({
+      email: 'admin@worknoon.com',
+      password: process.env.ADMIN_PASSWORD,
+    });
+    expect(adminLogin.status).toBe(200);
+    const adminQueue = await adminAgent.get(
+      `/api/admin/refunds?search=${encodeURIComponent(refund.requestNumber)}`
+    );
+    expect(adminQueue.status).toBe(200);
+    expect(adminQueue.body.refunds).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: refund.id,
+          requestNumber: refund.requestNumber,
+          decisionOutcome: refund.decisionOutcome,
+        }),
+      ])
+    );
+
+    const notificationsRes = await testAgent.get('/api/notifications/me');
+    expect(notificationsRes.status).toBe(200);
+    expect(notificationsRes.body.notifications).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'REFUND_SUBMITTED',
+          refundRequest: { requestNumber: refund.requestNumber },
+        }),
+      ])
+    );
+    const notification = notificationsRes.body.notifications.find(
+      (item: { refundRequest: { requestNumber: string } | null }) =>
+        item.refundRequest?.requestNumber === refund.requestNumber
+    );
+    expect(notification).toBeDefined();
+    const markRead = await testAgent.patch(
+      `/api/notifications/${notification.id}/read`
+    );
+    expect(markRead.status).toBe(200);
+    expect(markRead.body.notification.readAt).toBeTruthy();
+
+    const anotherCustomer = request.agent(app);
+    const otherLogin = await anotherCustomer.post('/api/auth/login').send({
+      email: 'marcus.chen@apexlogistics.io',
+      password: 'CustomerPassword123!',
+    });
+    expect(otherLogin.status).toBe(200);
+    const crossNotification = await anotherCustomer.patch(
+      `/api/notifications/${notification.id}/read`
+    );
+    expect(crossNotification.status).toBe(404);
   }, 30000);
 });

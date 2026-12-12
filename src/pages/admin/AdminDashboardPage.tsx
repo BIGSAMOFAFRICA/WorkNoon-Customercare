@@ -27,10 +27,7 @@ function statusBadge(status: string) {
 }
 
 function effectiveRefundStatus(refund: any) {
-  if (
-    refund.decisionOutcome === 'ESCALATED' &&
-    refund.humanReviewStatus === 'PENDING_REVIEW'
-  ) {
+  if (refund.decisionOutcome === 'PENDING_REVIEW') {
     return 'PENDING';
   }
   return refund.decisionOutcome;
@@ -44,6 +41,11 @@ export function AdminDashboardPage() {
   const [chartTime, setChartTime] = useState<Array<{ date: string; count: number }>>([]);
   const [recentActivity, setRecentActivity] = useState<any[]>([]);
   const [refunds, setRefunds] = useState<any[]>([]);
+  const [refundPage, setRefundPage] = useState(1);
+  const [refundTotal, setRefundTotal] = useState(0);
+  const [refundTotalPages, setRefundTotalPages] = useState(1);
+  const [refundSort, setRefundSort] = useState<'NEWEST' | 'OLDEST'>('NEWEST');
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [customers, setCustomers] = useState<any[]>([]);
   const [search, setSearch] = useState('');
   const [refundStatus, setRefundStatus] = useState('ALL');
@@ -70,12 +72,20 @@ export function AdminDashboardPage() {
     }
   };
 
-  const loadRefunds = async () => {
+  const loadRefunds = async (targetPage = refundPage) => {
     setLoading(true);
     setError(null);
     try {
-      const data = await adminApi.listRefunds(search, refundStatus);
+      const data = await adminApi.listRefunds(
+        search,
+        refundStatus,
+        refundSort,
+        targetPage
+      );
       setRefunds(data.refunds);
+      setRefundPage(data.pagination.page);
+      setRefundTotal(data.pagination.total);
+      setRefundTotalPages(Math.max(1, data.pagination.totalPages));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load refunds');
     } finally {
@@ -118,21 +128,38 @@ export function AdminDashboardPage() {
     setError(null);
     try {
       const data = await adminApi.getCustomer(id);
-      setSelectedCustomer(data.customer);
+      setSelectedCustomer({ ...data.customer, refundCounts: data.refundCounts });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load customer');
     }
   };
 
-  const review = async (action: 'APPROVE' | 'DENY' | 'REQUEST_INFO') => {
+  const review = async (
+    action: 'APPROVE' | 'DENY' | 'ESCALATE' | 'REQUEST_INFO'
+  ) => {
     if (!selectedRefund) return;
-    if (action !== 'APPROVE' && !reviewReason.trim()) {
-      setError(action === 'DENY' ? 'A denial reason is required.' : 'Describe the additional information requested.');
+    if (action !== 'APPROVE' && reviewReason.trim().length < 10) {
+      setError(
+        action === 'DENY'
+          ? 'A denial reason of at least 10 characters is required.'
+          : action === 'REQUEST_INFO'
+            ? 'Describe the additional information requested in at least 10 characters.'
+            : 'Provide an escalation reason of at least 10 characters.'
+      );
       return;
     }
-    if (!window.confirm(`Confirm ${action === 'REQUEST_INFO' ? 'the information request' : action.toLowerCase()} for ${selectedRefund.requestNumber}?`)) return;
+    const actionLabel =
+      action === 'REQUEST_INFO'
+        ? 'request additional information'
+        : action === 'ESCALATE'
+          ? 'escalate'
+          : action === 'APPROVE'
+            ? 'approve'
+            : 'reject';
+    if (!window.confirm(`Confirm ${actionLabel} for ${selectedRefund.requestNumber}?`)) return;
     setLoading(true);
     setError(null);
+    setSuccessMessage(null);
     try {
       await adminApi.reviewRefund(selectedRefund.id, {
         action,
@@ -140,7 +167,8 @@ export function AdminDashboardPage() {
         notes: reviewNotes,
       });
       await openRefund(selectedRefund.id);
-      await loadRefunds();
+      await loadRefunds(refundPage);
+      setSuccessMessage(`Refund ${selectedRefund.requestNumber} updated successfully.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to save review');
     } finally {
@@ -148,7 +176,7 @@ export function AdminDashboardPage() {
     }
   };
 
-  const statCards: Array<[string, number, LucideIcon]> = stats
+  const statCards: Array<[string, number | string, LucideIcon]> = stats
     ? [
         ['Customers', stats.totalCustomers, Users],
         ['Orders', stats.totalOrders, Activity],
@@ -156,6 +184,9 @@ export function AdminDashboardPage() {
         ['Pending', stats.pendingRefunds, Clock3],
         ['Approved', stats.approvedRefunds, CheckCircle2],
         ['Denied', stats.deniedRefunds, Ban],
+        ['Escalated', stats.escalatedRefunds, Clock3],
+        ['Requested amount', `$${stats.totalRequestedAmount.toFixed(2)}`, RefreshCcw],
+        ['Approved amount', `$${stats.totalApprovedAmount.toFixed(2)}`, CheckCircle2],
       ]
     : [];
 
@@ -212,17 +243,22 @@ export function AdminDashboardPage() {
         {error && (
           <Card className="mt-4 border-rose-200 bg-rose-50 text-sm text-rose-700">{error}</Card>
         )}
+        {successMessage && (
+          <Card className="mt-4 border-emerald-200 bg-emerald-50 text-sm text-emerald-800">
+            {successMessage}
+          </Card>
+        )}
 
         {tab === 'overview' && (
           <div className="mt-6 space-y-6">
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3">
               {statCards.map(([label, value, Icon]) => (
                 <Card key={String(label)} className="space-y-2">
                   <div className="flex items-center justify-between text-slate-500">
                     <span className="text-xs font-semibold uppercase">{String(label)}</span>
                     <Icon className="h-4 w-4 text-indigo-600" />
                   </div>
-                  <p className="text-2xl font-semibold">{loading ? '—' : String(value)}</p>
+                  <p className="text-xl font-semibold">{loading ? '—' : String(value)}</p>
                 </Card>
               ))}
             </div>
@@ -282,20 +318,52 @@ export function AdminDashboardPage() {
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void loadRefunds()} placeholder="Search customer, email, refund ID or order ID..." className="w-full rounded-lg border border-slate-200 py-2.5 pl-9 pr-3 text-sm" />
               </div>
-              <select value={refundStatus} onChange={(e) => setRefundStatus(e.target.value)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm">
+              <select
+                value={refundStatus}
+                onChange={(e) => {
+                  setRefundStatus(e.target.value);
+                  setRefundPage(1);
+                }}
+                className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              >
                 <option value="ALL">All statuses</option>
                 <option value="PENDING">Pending review</option>
                 <option value="APPROVED">Approved</option>
                 <option value="DENIED">Denied</option>
                 <option value="ESCALATED">Escalated</option>
               </select>
-              <Button onClick={() => void loadRefunds()}><Search className="h-4 w-4" /> Search</Button>
+              <select
+                value={refundSort}
+                onChange={(e) => {
+                  setRefundSort(e.target.value as 'NEWEST' | 'OLDEST');
+                  setRefundPage(1);
+                }}
+                aria-label="Sort refunds by submission date"
+                className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              >
+                <option value="NEWEST">Newest first</option>
+                <option value="OLDEST">Oldest first</option>
+              </select>
+              <Button onClick={() => void loadRefunds(1)} disabled={loading}>
+                <Search className="h-4 w-4" /> Search
+              </Button>
             </Card>
 
             <Card padding="none" className="overflow-x-auto">
-              <table className="w-full min-w-[760px] text-left text-sm">
+              <table className="w-full min-w-[1180px] text-left text-sm">
                 <thead className="border-b border-slate-100 bg-slate-50 text-xs text-slate-500">
-                  <tr><th className="px-4 py-3">Refund</th><th className="px-4 py-3">Customer</th><th className="px-4 py-3">Order / Product</th><th className="px-4 py-3">Reason</th><th className="px-4 py-3">Amount</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Submitted</th></tr>
+                  <tr>
+                    <th className="px-4 py-3">Refund</th>
+                    <th className="px-4 py-3">Customer</th>
+                    <th className="px-4 py-3">Order / Product</th>
+                    <th className="px-4 py-3">Reason</th>
+                    <th className="px-4 py-3">AI assessment</th>
+                    <th className="px-4 py-3">Recommendation</th>
+                    <th className="px-4 py-3">Policy / risk</th>
+                    <th className="px-4 py-3">Amount</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">Submitted</th>
+                  </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {refunds.map((refund) => (
@@ -304,6 +372,18 @@ export function AdminDashboardPage() {
                       <td className="px-4 py-3"><p className="font-medium">{refund.customer?.user?.fullName}</p><p className="text-xs text-slate-500">{refund.customer?.user?.email}</p></td>
                       <td className="px-4 py-3"><p className="font-medium">{refund.order?.orderNumber}</p><p className="text-xs text-slate-500">{refund.product?.name}</p></td>
                       <td className="px-4 py-3 text-xs">{String(refund.reason).replaceAll('_', ' ')}</td>
+                      <td className="max-w-56 px-4 py-3 text-xs text-slate-600">
+                        {refund.aiSummary ?? refund.aiExplanation ?? 'AI analysis pending'}
+                      </td>
+                      <td className="px-4 py-3 text-xs">
+                        {refund.aiRecommendation ?? '—'}
+                      </td>
+                      <td className="max-w-52 px-4 py-3 text-xs text-slate-600">
+                        <p>{refund.policyRulesTriggered?.join(', ') || 'No policy flags'}</p>
+                        {Array.isArray(refund.aiRiskFlags) && refund.aiRiskFlags.length > 0 && (
+                          <p className="mt-1 text-rose-700">Risk: {refund.aiRiskFlags.join(', ')}</p>
+                        )}
+                      </td>
                       <td className="px-4 py-3">${Number(refund.requestedAmount).toFixed(2)}</td>
                       <td className="px-4 py-3"><span className={`rounded-full border px-2 py-1 text-[11px] font-semibold ${statusBadge(effectiveRefundStatus(refund))}`}>{effectiveRefundStatus(refund)}</span></td>
                       <td className="px-4 py-3 text-xs text-slate-500">{new Date(refund.createdAt).toLocaleString()}</td>
@@ -313,6 +393,37 @@ export function AdminDashboardPage() {
               </table>
               {refunds.length === 0 && <p className="py-10 text-center text-sm text-slate-400">No refund requests match this filter</p>}
             </Card>
+            <div className="flex flex-col items-center justify-between gap-3 sm:flex-row">
+              <p className="text-xs text-slate-500">
+                {refundTotal} request{refundTotal === 1 ? '' : 's'} · Page {refundPage} of {refundTotalPages}
+              </p>
+              <div className="flex gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={loading || refundPage <= 1}
+                  onClick={() => {
+                    const targetPage = refundPage - 1;
+                    setRefundPage(targetPage);
+                    void loadRefunds(targetPage);
+                  }}
+                >
+                  Previous
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={loading || refundPage >= refundTotalPages}
+                  onClick={() => {
+                    const targetPage = refundPage + 1;
+                    setRefundPage(targetPage);
+                    void loadRefunds(targetPage);
+                  }}
+                >
+                  Next
+                </Button>
+              </div>
+            </div>
           </div>
         )}
 
@@ -353,16 +464,21 @@ export function AdminDashboardPage() {
                 <p><span className="text-slate-500">Customer:</span> {selectedRefund.customer?.user?.fullName}</p>
                 <p><span className="text-slate-500">Email:</span> {selectedRefund.customer?.user?.email}</p>
                 <p><span className="text-slate-500">Order:</span> {selectedRefund.order?.orderNumber}</p>
+                <p><span className="text-slate-500">Order date:</span> {new Date(selectedRefund.order?.orderDate).toLocaleString()}</p>
                 <p><span className="text-slate-500">Product:</span> {selectedRefund.product?.name}</p>
+                <p><span className="text-slate-500">Product SKU:</span> {selectedRefund.product?.sku}</p>
+                <p><span className="text-slate-500">Product price:</span> ${Number(selectedRefund.product?.price ?? 0).toFixed(2)}</p>
+                <p><span className="text-slate-500">Product description:</span> {selectedRefund.product?.description}</p>
                 <p><span className="text-slate-500">Amount:</span> ${Number(selectedRefund.requestedAmount).toFixed(2)}</p>
                 <p><span className="text-slate-500">Reason:</span> {selectedRefund.reason}</p>
+                <p><span className="text-slate-500">Submitted:</span> {new Date(selectedRefund.createdAt).toLocaleString()}</p>
               </Card>
               <Card className="space-y-2">
                 <h3 className="text-sm font-semibold">Customer complaint</h3>
                 <p className="text-sm text-slate-600">{selectedRefund.explanation}</p>
               </Card>
               <Card className="space-y-3">
-                <h3 className="text-sm font-semibold">Gemini AI assessment</h3>
+                <h3 className="text-sm font-semibold">AI-generated assistance · Gemini</h3>
                 {selectedRefund.aiAnalysisStatus === 'AVAILABLE' ? (
                   <>
                     {selectedRefund.aiProductSummary && <p className="text-xs"><span className="font-semibold">Product summary:</span> {selectedRefund.aiProductSummary}</p>}
@@ -370,6 +486,20 @@ export function AdminDashboardPage() {
                     <p className="text-sm text-slate-600">{selectedRefund.aiSummary}</p>
                     <p className="text-xs"><span className="font-semibold">Detected issue:</span> {selectedRefund.aiDetectedIssue}</p>
                     <p className="text-xs"><span className="font-semibold">Recommendation:</span> {selectedRefund.aiRecommendation}</p>
+                    {selectedRefund.aiExplanation && <p className="text-xs"><span className="font-semibold">Explanation:</span> {selectedRefund.aiExplanation}</p>}
+                    {selectedRefund.aiExtractedDetails && typeof selectedRefund.aiExtractedDetails === 'object' && (
+                      <div className="text-xs">
+                        <p className="font-semibold">Extracted facts</p>
+                        <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+                          {Object.entries(selectedRefund.aiExtractedDetails).map(([label, value]) => (
+                            <div key={label} className="contents">
+                              <dt className="text-slate-500">{label.replaceAll('_', ' ')}</dt>
+                              <dd>{String(value ?? '—')}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </div>
+                    )}
                     {Array.isArray(selectedRefund.aiRiskFlags) && selectedRefund.aiRiskFlags.length > 0 && <p className="text-xs"><span className="font-semibold">Risk flags:</span> {selectedRefund.aiRiskFlags.join(', ')}</p>}
                     {Array.isArray(selectedRefund.aiMissingInformation) && selectedRefund.aiMissingInformation.length > 0 && <p className="text-xs"><span className="font-semibold">Missing information:</span> {selectedRefund.aiMissingInformation.join(', ')}</p>}
                     {Array.isArray(selectedRefund.aiEligibilityObservations) && selectedRefund.aiEligibilityObservations.length > 0 && <p className="text-xs"><span className="font-semibold">Eligibility observations:</span> {selectedRefund.aiEligibilityObservations.join(', ')}</p>}
@@ -384,7 +514,7 @@ export function AdminDashboardPage() {
                 <p className="text-sm text-slate-600">{selectedRefund.decisionExplanation}</p>
                 {selectedRefund.policyDecisionOutcome && (
                   <p className="text-xs text-slate-600">
-                    <span className="font-semibold">Policy assessment:</span>{' '}
+                    <span className="font-semibold">Deterministic policy outcome:</span>{' '}
                     {selectedRefund.policyDecisionOutcome}
                   </p>
                 )}
@@ -392,16 +522,24 @@ export function AdminDashboardPage() {
                   <p className="text-xs text-slate-600">{selectedRefund.policyDecisionExplanation}</p>
                 )}
                 <p className="text-xs text-slate-500">{selectedRefund.policyRulesTriggered?.join(', ')}</p>
-                <span className={`inline-flex rounded-full border px-2 py-1 text-[11px] font-semibold ${statusBadge(selectedRefund.decisionOutcome)}`}>{selectedRefund.decisionOutcome}</span>
+                <p className="text-xs font-semibold">
+                  Current refund status: {effectiveRefundStatus(selectedRefund)}
+                </p>
+                <p className="text-xs text-slate-500">
+                  Human review: {selectedRefund.humanReviewStatus}
+                  {selectedRefund.reviewedByName ? ` · reviewed by ${selectedRefund.reviewedByName}` : ''}
+                  {selectedRefund.reviewedAt ? ` · ${new Date(selectedRefund.reviewedAt).toLocaleString()}` : ''}
+                </p>
               </Card>
               {selectedRefund.requiresHumanReview && selectedRefund.humanReviewStatus !== 'REVIEWED' && (
                 <Card className="space-y-3">
                   <h3 className="text-sm font-semibold">Human review</h3>
-                  <textarea value={reviewReason} onChange={(e) => setReviewReason(e.target.value)} placeholder="Reason or additional information requested..." rows={3} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+                  <textarea value={reviewReason} onChange={(e) => setReviewReason(e.target.value)} placeholder="Decision note, rejection reason, escalation reason, or information requested..." rows={3} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
                   <textarea value={reviewNotes} onChange={(e) => setReviewNotes(e.target.value)} placeholder="Internal administrative notes (optional)" rows={2} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
                   <div className="flex flex-wrap gap-2">
                     <Button onClick={() => void review('APPROVE')} disabled={loading}><CheckCircle2 className="h-4 w-4" /> Approve</Button>
                     <Button variant="secondary" onClick={() => void review('DENY')} disabled={loading}><Ban className="h-4 w-4" /> Deny</Button>
+                    <Button variant="secondary" onClick={() => void review('ESCALATE')} disabled={loading}>Escalate</Button>
                     <Button variant="secondary" onClick={() => void review('REQUEST_INFO')} disabled={loading}>Request information</Button>
                   </div>
                 </Card>
@@ -430,6 +568,19 @@ export function AdminDashboardPage() {
             <div className="flex justify-between"><div><p className="text-xs text-slate-500">Customer profile</p><h2 className="text-xl font-semibold">{selectedCustomer.user?.fullName}</h2></div><button type="button" onClick={() => setSelectedCustomer(null)} className="rounded-lg p-2 hover:bg-slate-100"><X className="h-5 w-5" /></button></div>
             <div className="mt-5 space-y-4">
               <Card className="grid gap-2 text-sm sm:grid-cols-2"><p><span className="text-slate-500">Email:</span> {selectedCustomer.user?.email}</p><p><span className="text-slate-500">Phone:</span> {selectedCustomer.user?.phone ?? '—'}</p><p><span className="text-slate-500">Company:</span> {selectedCustomer.user?.company ?? '—'}</p><p><span className="text-slate-500">Created:</span> {new Date(selectedCustomer.user?.createdAt).toLocaleDateString()}</p></Card>
+              <Card className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+                {([
+                  ['Pending', 'PENDING_REVIEW'],
+                  ['Escalated', 'ESCALATED'],
+                  ['Approved', 'APPROVED'],
+                  ['Rejected', 'DENIED'],
+                ] as Array<[string, string]>).map(([label, key]) => (
+                  <div key={key}>
+                    <p className="text-xs text-slate-500">{label}</p>
+                    <p className="font-semibold">{selectedCustomer.refundCounts?.[key] ?? 0}</p>
+                  </div>
+                ))}
+              </Card>
               <Card>
                 <h3 className="text-sm font-semibold">Orders</h3>
                 <div className="mt-3 space-y-2">

@@ -12,6 +12,8 @@ import {
   X,
 } from 'lucide-react';
 import type { PortalPage } from '../../types/portal';
+import type { CustomerNotification } from '../../services/notificationApi';
+import { NotificationBell } from './NotificationBell';
 
 interface NavbarProps {
   currentPage: PortalPage;
@@ -19,6 +21,10 @@ interface NavbarProps {
   onLogout: () => void;
   customerName: string;
   activeRequestCount: number;
+  unreadNotificationCount: number;
+  notifications: CustomerNotification[];
+  notificationError: string | null;
+  onMarkNotificationRead: (id: string) => Promise<void>;
 }
 
 interface NavItem {
@@ -34,6 +40,10 @@ export function Navbar({
   onLogout,
   customerName,
   activeRequestCount,
+  unreadNotificationCount,
+  notifications,
+  notificationError,
+  onMarkNotificationRead,
 }: NavbarProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -120,6 +130,12 @@ export function Navbar({
 
         {/* Customer Profile + Mobile Toggle */}
         <div className="flex items-center gap-2">
+          <NotificationBell
+            unreadCount={unreadNotificationCount}
+            notifications={notifications}
+            error={notificationError}
+            onMarkRead={onMarkNotificationRead}
+          />
           <button
             type="button"
             onClick={() => handleSelect('profile')}

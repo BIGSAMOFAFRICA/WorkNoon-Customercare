@@ -14,7 +14,7 @@ describe('Phase 3: Customer Profiles & Order History (Live PostgreSQL)', () => {
 
     const loginRes = await elenaAgent.post('/api/auth/login').send({
       email: 'elena.vance@northstar-ops.com',
-      password: 'CustomerPassword123',
+      password: 'CustomerPassword123!',
     });
     expect(loginRes.status).toBe(200);
     expect(loginRes.body.user.email).toBe('elena.vance@northstar-ops.com');

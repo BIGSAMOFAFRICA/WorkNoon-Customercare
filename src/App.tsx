@@ -20,6 +20,10 @@ import { ProfilePage } from './pages/ProfilePage';
 import { SubmitRefundPage } from './pages/SubmitRefundPage';
 import { SupportChatPage } from './pages/SupportChatPage';
 import { customerApi, type OrderRecord } from './services/customerApi';
+import {
+  notificationApi,
+  type CustomerNotification,
+} from './services/notificationApi';
 import { refundApi, type RefundRecord } from './services/refundApi';
 import type {
   CustomerProfile,
@@ -32,6 +36,7 @@ type AuthScreen = 'customer-login' | 'customer-register' | 'admin-login';
 
 function mapRefundRecordToUi(r: RefundRecord): RefundRequest {
   const statusMap: Record<RefundRecord['decisionOutcome'], RefundRequest['status']> = {
+    PENDING_REVIEW: 'under_review',
     APPROVED: 'approved',
     DENIED: 'declined',
     ESCALATED: 'under_review',
@@ -129,6 +134,9 @@ export function App() {
     requestNumber: string;
     explanation: string;
   } | null>(null);
+  const [notifications, setNotifications] = useState<CustomerNotification[]>([]);
+  const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
+  const [notificationError, setNotificationError] = useState<string | null>(null);
 
   const loadCustomerData = useCallback(async () => {
     if (!user || user.role !== 'CUSTOMER') return;
@@ -170,6 +178,48 @@ export function App() {
   useEffect(() => {
     void loadCustomerData();
   }, [loadCustomerData]);
+
+  const loadNotifications = useCallback(async () => {
+    if (!user || user.role !== 'CUSTOMER') {
+      setNotifications([]);
+      setUnreadNotificationCount(0);
+      setNotificationError(null);
+      return;
+    }
+
+    try {
+      const result = await notificationApi.listMine();
+      setNotifications(result.notifications);
+      setUnreadNotificationCount(result.unreadCount);
+      setNotificationError(null);
+    } catch (err) {
+      setNotificationError(
+        err instanceof Error ? err.message : 'Unable to load notifications.'
+      );
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (!user || user.role !== 'CUSTOMER') return;
+
+    void loadNotifications();
+    const intervalId = window.setInterval(() => void loadNotifications(), 60_000);
+    window.addEventListener('focus', loadNotifications);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', loadNotifications);
+    };
+  }, [loadNotifications, user]);
+
+  const markNotificationRead = async (id: string) => {
+    const result = await notificationApi.markAsRead(id);
+    setNotifications((current) =>
+      current.map((item) =>
+        item.id === id ? { ...item, readAt: result.notification.readAt } : item
+      )
+    );
+    setUnreadNotificationCount((count) => Math.max(0, count - 1));
+  };
 
   if (isLoading) {
     return (
@@ -250,6 +300,7 @@ export function App() {
       explanation: refund.explanation,
     });
     setCurrentPage('support-chat');
+    void loadNotifications();
   };
 
   return (
@@ -259,6 +310,10 @@ export function App() {
       onLogout={() => void logout()}
       customerName={customerProfile.fullName}
       activeRequestCount={activeRequestCount}
+      unreadNotificationCount={unreadNotificationCount}
+      notifications={notifications}
+      notificationError={notificationError}
+      onMarkNotificationRead={markNotificationRead}
     >
       {currentPage === 'home' && (
         <HomePage

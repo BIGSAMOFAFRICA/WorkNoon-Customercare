@@ -30,6 +30,7 @@ enum RefundReason {
 }
 
 enum DecisionOutcome {
+  PENDING_REVIEW
   APPROVED
   DENIED
   ESCALATED
@@ -58,6 +59,14 @@ enum AiRecommendation {
 enum ChatRole {
   USER
   ASSISTANT
+}
+
+enum NotificationType {
+  REFUND_SUBMITTED
+  REFUND_APPROVED
+  REFUND_REJECTED
+  REFUND_ESCALATED
+  REFUND_INFO_REQUESTED
 }
 
 model User {
@@ -98,9 +107,10 @@ model Customer {
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
-  orders         Order[]
-  refundRequests RefundRequest[]
+  orders            Order[]
+  refundRequests    RefundRequest[]
   chatConversations ChatConversation[]
+  notifications     Notification[]
 
   @@index([userId])
 }
@@ -166,47 +176,48 @@ model OrderItem {
 }
 
 model RefundRequest {
-  id                   String            @id @default(cuid())
-  requestNumber        String            @unique
-  customerId           String
-  customer             Customer          @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  orderId              String
-  order                Order             @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  orderItemId          String
-  orderItem            OrderItem         @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
-  productId            String
-  product              Product           @relation(fields: [productId], references: [id], onDelete: Restrict)
-  reason               RefundReason
-  explanation          String
-  requestedAmount      Decimal           @db.Decimal(10, 2)
-  approvedAmount       Decimal?          @db.Decimal(10, 2)
-  decisionOutcome      DecisionOutcome
-  decisionExplanation  String
-  policyRulesTriggered String[]
-  requiresHumanReview  Boolean           @default(false)
-  humanReviewStatus    HumanReviewStatus @default(NOT_REQUIRED)
-  reviewedById         String?
-  reviewedByName       String?
-  reviewedAt           DateTime?
-  adminNotes           String?
-  aiAnalysisStatus     AiAnalysisStatus @default(PENDING)
-  aiAnalyzedAt         DateTime?
-  aiSummary            String?
-  aiDetectedIssue      String?
-  aiExtractedDetails   Json?
-  aiMissingInformation Json?
-  aiRiskFlags          Json?
-  aiRecommendation     AiRecommendation?
-  aiExplanation        String?
-  aiProductSummary     String?
-  aiComplaintSummary   String?
+  id                        String            @id @default(cuid())
+  requestNumber             String            @unique
+  customerId                String
+  customer                  Customer          @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  orderId                   String
+  order                     Order             @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderItemId               String
+  orderItem                 OrderItem         @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  productId                 String
+  product                   Product           @relation(fields: [productId], references: [id], onDelete: Restrict)
+  reason                    RefundReason
+  explanation               String
+  requestedAmount           Decimal           @db.Decimal(10, 2)
+  approvedAmount            Decimal?          @db.Decimal(10, 2)
+  decisionOutcome           DecisionOutcome
+  decisionExplanation       String
+  policyRulesTriggered      String[]
+  requiresHumanReview       Boolean           @default(false)
+  humanReviewStatus         HumanReviewStatus @default(NOT_REQUIRED)
+  reviewedById              String?
+  reviewedByName            String?
+  reviewedAt                DateTime?
+  adminNotes                String?
+  aiAnalysisStatus          AiAnalysisStatus  @default(PENDING)
+  aiAnalyzedAt              DateTime?
+  aiSummary                 String?
+  aiDetectedIssue           String?
+  aiExtractedDetails        Json?
+  aiMissingInformation      Json?
+  aiRiskFlags               Json?
+  aiRecommendation          AiRecommendation?
+  aiExplanation             String?
+  aiProductSummary          String?
+  aiComplaintSummary        String?
   aiEligibilityObservations Json?
-  policyDecisionOutcome DecisionOutcome?
+  policyDecisionOutcome     DecisionOutcome?
   policyDecisionExplanation String?
-  createdAt            DateTime          @default(now())
-  updatedAt            DateTime          @updatedAt
+  createdAt                 DateTime          @default(now())
+  updatedAt                 DateTime          @updatedAt
 
-  auditLogs AuditLog[]
+  auditLogs     AuditLog[]
+  notifications Notification[]
 
   @@unique([orderId, orderItemId])
   @@index([customerId, createdAt(sort: Desc)])
@@ -214,9 +225,9 @@ model RefundRequest {
 }
 
 model AuditLog {
-  id                   String           @id @default(cuid())
+  id                   String             @id @default(cuid())
   refundRequestId      String?
-  refundRequest        RefundRequest?   @relation(fields: [refundRequestId], references: [id], onDelete: SetNull)
+  refundRequest        RefundRequest?     @relation(fields: [refundRequestId], references: [id], onDelete: SetNull)
   customerId           String
   action               String
   decisionOutcome      DecisionOutcome?
@@ -229,7 +240,7 @@ model AuditLog {
   previousReviewStatus HumanReviewStatus?
   newReviewStatus      HumanReviewStatus?
   adminNotes           String?
-  createdAt            DateTime         @default(now())
+  createdAt            DateTime           @default(now())
 
   @@index([refundRequestId])
   @@index([customerId, createdAt(sort: Desc)])
@@ -256,4 +267,21 @@ model ChatMessage {
   createdAt      DateTime         @default(now())
 
   @@index([conversationId, createdAt])
+}
+
+model Notification {
+  id              String           @id @default(cuid())
+  customerId      String
+  customer        Customer         @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  refundRequestId String?
+  refundRequest   RefundRequest?   @relation(fields: [refundRequestId], references: [id], onDelete: Cascade)
+  type            NotificationType
+  title           String
+  message         String
+  readAt          DateTime?
+  createdAt       DateTime         @default(now())
+
+  @@index([customerId, createdAt(sort: Desc)])
+  @@index([customerId, readAt])
+  @@index([refundRequestId])
 }

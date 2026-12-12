@@ -7,7 +7,7 @@ export type ApiRefundReason =
   | 'QUALITY_ISSUE'
   | 'OTHER';
 
-export type DecisionOutcome = 'APPROVED' | 'DENIED' | 'ESCALATED';
+export type DecisionOutcome = 'PENDING_REVIEW' | 'APPROVED' | 'DENIED' | 'ESCALATED';
 export type AiAnalysisStatus = 'PENDING' | 'ANALYSING' | 'EXTRACTING' | 'AVAILABLE' | 'FAILED';
 export type AiRecommendation = 'APPROVE' | 'DENY' | 'ESCALATE';
 

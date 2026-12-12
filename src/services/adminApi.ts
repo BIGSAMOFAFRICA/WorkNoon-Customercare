@@ -6,6 +6,7 @@ export interface AdminStats {
   approvedRefunds: number;
   deniedRefunds: number;
   escalatedRefunds: number;
+  totalRequestedAmount: number;
   totalApprovedAmount: number;
 }
 
@@ -37,14 +38,29 @@ export const adminApi = {
       }>;
     }>('/api/admin/dashboard/stats');
   },
-  listRefunds(search = '', status = 'ALL', sort = 'NEWEST') {
-    const params = new URLSearchParams({ search, status, sort });
-    return adminFetch<{ refunds: any[] }>(`/api/admin/refunds?${params}`);
+  listRefunds(
+    search = '',
+    status = 'ALL',
+    sort = 'NEWEST',
+    page = 1,
+    pageSize = 25
+  ) {
+    const params = new URLSearchParams({
+      search,
+      status,
+      sort,
+      page: String(page),
+      pageSize: String(pageSize),
+    });
+    return adminFetch<{
+      refunds: any[];
+      pagination: { page: number; pageSize: number; total: number; totalPages: number };
+    }>(`/api/admin/refunds?${params}`);
   },
   getRefund(id: string) {
     return adminFetch<{ refund: any }>(`/api/admin/refunds/${encodeURIComponent(id)}`);
   },
-  reviewRefund(id: string, body: { action: 'APPROVE' | 'DENY' | 'REQUEST_INFO'; reason?: string; notes?: string }) {
+  reviewRefund(id: string, body: { action: 'APPROVE' | 'DENY' | 'ESCALATE' | 'REQUEST_INFO'; reason?: string; notes?: string }) {
     return adminFetch<{ refund: any }>(`/api/admin/refunds/${encodeURIComponent(id)}/review`, {
       method: 'PATCH',
       body: JSON.stringify(body),
@@ -55,6 +71,9 @@ export const adminApi = {
     return adminFetch<{ customers: any[] }>(`/api/admin/customers?${params}`);
   },
   getCustomer(id: string) {
-    return adminFetch<{ customer: any }>(`/api/admin/customers/${encodeURIComponent(id)}`);
+    return adminFetch<{
+      customer: any;
+      refundCounts: Record<string, number>;
+    }>(`/api/admin/customers/${encodeURIComponent(id)}`);
   },
 };

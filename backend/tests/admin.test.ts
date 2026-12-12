@@ -1,10 +1,28 @@
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.ts';
+import { prisma } from '../src/lib/prisma.ts';
 
 const app = createApp();
 
 describe('Phase 6: Admin refund and customer management', () => {
+  const testRefundIds: string[] = [];
+  const testOrderIds: string[] = [];
+
+  afterAll(async () => {
+    if (testRefundIds.length > 0) {
+      await prisma.auditLog.deleteMany({
+        where: { refundRequestId: { in: testRefundIds } },
+      });
+      await prisma.refundRequest.deleteMany({
+        where: { id: { in: testRefundIds } },
+      });
+    }
+    if (testOrderIds.length > 0) {
+      await prisma.order.deleteMany({ where: { id: { in: testOrderIds } } });
+    }
+  });
+
   it('allows an administrator to load real stats, refunds, and customers', async () => {
     const adminAgent = request.agent(app);
     const login = await adminAgent.post('/api/auth/admin/login').send({
@@ -22,15 +40,157 @@ describe('Phase 6: Admin refund and customer management', () => {
       approvedRefunds: expect.any(Number),
       deniedRefunds: expect.any(Number),
       escalatedRefunds: expect.any(Number),
+      totalRequestedAmount: expect.any(Number),
+      totalApprovedAmount: expect.any(Number),
     });
 
     const refunds = await adminAgent.get('/api/admin/refunds');
     expect(refunds.status).toBe(200);
     expect(Array.isArray(refunds.body.refunds)).toBe(true);
+    expect(refunds.body.pagination).toMatchObject({
+      page: 1,
+      pageSize: 25,
+      total: expect.any(Number),
+      totalPages: expect.any(Number),
+    });
 
     const customers = await adminAgent.get('/api/admin/customers');
     expect(customers.status).toBe(200);
     expect(Array.isArray(customers.body.customers)).toBe(true);
+  }, 30000);
+
+  it('records human approve, reject, escalation, audit, and customer notifications', async () => {
+    const adminAgent = request.agent(app);
+    const adminLogin = await adminAgent.post('/api/auth/admin/login').send({
+      email: 'admin@worknoon.com',
+      password: process.env.ADMIN_PASSWORD,
+    });
+    expect(adminLogin.status).toBe(200);
+
+    const customer = await prisma.customer.findFirst({
+      where: { user: { email: 'elena.vance@northstar-ops.com' } },
+    });
+    const product = await prisma.product.findFirst({
+      where: { isFinalSale: false },
+    });
+    expect(customer).not.toBeNull();
+    expect(product).not.toBeNull();
+
+    const createPendingRefund = async (label: string) => {
+      const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const order = await prisma.order.create({
+        data: {
+          orderNumber: `WN-TEST-${suffix}`,
+          customerId: customer!.id,
+          orderDate: new Date(),
+          status: 'DELIVERED',
+          subtotal: 30,
+          total: 30,
+          paymentMethod: 'Test card',
+          shippingAddress: 'Test address',
+          items: {
+            create: {
+              productId: product!.id,
+              quantity: 1,
+              unitPrice: 30,
+              lineTotal: 30,
+            },
+          },
+        },
+        include: { items: true },
+      });
+      testOrderIds.push(order.id);
+
+      const refund = await prisma.refundRequest.create({
+        data: {
+          requestNumber: `RF-TEST-${suffix}`,
+          customerId: customer!.id,
+          orderId: order.id,
+          orderItemId: order.items[0].id,
+          productId: product!.id,
+          reason: 'DAMAGED_ITEM',
+          explanation: `Test workflow request for ${label}.`,
+          requestedAmount: 30,
+          decisionOutcome: 'PENDING_REVIEW',
+          decisionExplanation: 'Awaiting administrator review.',
+          policyRulesTriggered: [],
+          requiresHumanReview: true,
+          humanReviewStatus: 'PENDING_REVIEW',
+          policyDecisionOutcome: 'APPROVED',
+          policyDecisionExplanation: 'Within the configured test policy window.',
+        },
+      });
+      testRefundIds.push(refund.id);
+      return refund;
+    };
+
+    const approveTarget = await createPendingRefund('approval');
+    const approve = await adminAgent
+      .patch(`/api/admin/refunds/${approveTarget.id}/review`)
+      .send({ action: 'APPROVE', reason: 'Reviewed damage evidence.' });
+    expect(approve.status).toBe(200);
+    expect(approve.body.refund.decisionOutcome).toBe('APPROVED');
+    expect(approve.body.refund.approvedAmount).toBe('30');
+    expect(approve.body.refund.reviewedById).toBe(adminLogin.body.user.id);
+
+    const duplicate = await adminAgent
+      .patch(`/api/admin/refunds/${approveTarget.id}/review`)
+      .send({ action: 'DENY', reason: 'A later conflicting decision.' });
+    expect(duplicate.status).toBe(409);
+
+    const denyTarget = await createPendingRefund('rejection');
+    const deny = await adminAgent
+      .patch(`/api/admin/refunds/${denyTarget.id}/review`)
+      .send({ action: 'DENY', reason: 'Evidence does not support the stated damage.' });
+    expect(deny.status).toBe(200);
+    expect(deny.body.refund.decisionOutcome).toBe('DENIED');
+
+    const escalateTarget = await createPendingRefund('escalation');
+    const escalate = await adminAgent
+      .patch(`/api/admin/refunds/${escalateTarget.id}/review`)
+      .send({ action: 'ESCALATE', reason: 'Conflicting information needs specialist review.' });
+    expect(escalate.status).toBe(200);
+    expect(escalate.body.refund.decisionOutcome).toBe('ESCALATED');
+    expect(escalate.body.refund.humanReviewStatus).toBe('PENDING_REVIEW');
+
+    const infoTarget = await createPendingRefund('additional information');
+    const requestInfo = await adminAgent
+      .patch(`/api/admin/refunds/${infoTarget.id}/review`)
+      .send({
+        action: 'REQUEST_INFO',
+        reason: 'Please provide a photo showing the damaged product.',
+      });
+    expect(requestInfo.status).toBe(200);
+    expect(requestInfo.body.refund.decisionOutcome).toBe('ESCALATED');
+
+    const customerAgent = request.agent(app);
+    const customerLogin = await customerAgent.post('/api/auth/login').send({
+      email: 'elena.vance@northstar-ops.com',
+      password: 'CustomerPassword123!',
+    });
+    expect(customerLogin.status).toBe(200);
+    const notifications = await customerAgent.get('/api/notifications/me');
+    expect(notifications.status).toBe(200);
+    expect(notifications.body.notifications).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'REFUND_APPROVED' }),
+        expect.objectContaining({ type: 'REFUND_REJECTED' }),
+        expect.objectContaining({ type: 'REFUND_ESCALATED' }),
+        expect.objectContaining({ type: 'REFUND_INFO_REQUESTED' }),
+      ])
+    );
+
+    const auditRows = await prisma.auditLog.findMany({
+      where: { refundRequestId: { in: testRefundIds } },
+    });
+    expect(auditRows.map((row) => row.action)).toEqual(
+      expect.arrayContaining([
+        'ADMIN_APPROVED_REFUND',
+        'ADMIN_DENIED_REFUND',
+        'ADMIN_ESCALATED_REFUND',
+        'ADMIN_REQUESTED_ADDITIONAL_INFORMATION',
+      ])
+    );
   }, 30000);
 
   it('blocks customers from admin management endpoints', async () => {

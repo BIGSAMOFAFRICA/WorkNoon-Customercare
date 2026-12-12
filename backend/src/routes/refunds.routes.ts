@@ -227,7 +227,10 @@ refundsRouter.post('/', async (req: Request, res: Response) => {
           explanation,
           requestedAmount: trustedAmount,
           approvedAmount: null,
-          decisionOutcome: 'ESCALATED',
+          decisionOutcome:
+            policyResult.decisionOutcome === 'ESCALATED'
+              ? 'ESCALATED'
+              : 'PENDING_REVIEW',
           decisionExplanation: 'Awaiting administrator review. The deterministic policy assessment is available for the human reviewer.',
           policyRulesTriggered: policyResult.policyRulesTriggered,
           requiresHumanReview: true,
@@ -249,6 +252,15 @@ refundsRouter.post('/', async (req: Request, res: Response) => {
           decisionOutcome: policyResult.decisionOutcome,
           policyRulesTriggered: policyResult.policyRulesTriggered,
           details: `Order ${order.orderNumber}, Item ${orderItem.product.sku}, Amount $${trustedAmount.toFixed(2)}`,
+        },
+      });
+      await tx.notification.create({
+        data: {
+          customerId: customer.id,
+          refundRequestId: refund.id,
+          type: 'REFUND_SUBMITTED',
+          title: 'Refund request received',
+          message: `Your request ${requestNumber} has been received and is awaiting a human administrator's decision.`,
         },
       });
 
