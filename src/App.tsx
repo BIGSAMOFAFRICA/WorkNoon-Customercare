@@ -1,5 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { ShieldCheck } from 'lucide-react';
 import { PortalLayout } from './components/layout/PortalLayout';
+import { useAuth } from './context/AuthContext';
 import {
   FAQ_ITEMS,
   HELP_ARTICLES,
@@ -8,6 +10,10 @@ import {
   MOCK_REFUND_REQUESTS,
   SUPPORT_CATEGORIES,
 } from './data/mockData';
+import { AdminDashboardPage } from './pages/admin/AdminDashboardPage';
+import { AdminLoginPage } from './pages/auth/AdminLoginPage';
+import { CustomerLoginPage } from './pages/auth/CustomerLoginPage';
+import { CustomerRegisterPage } from './pages/auth/CustomerRegisterPage';
 import { HelpCenterPage } from './pages/HelpCenterPage';
 import { HomePage } from './pages/HomePage';
 import { MyRequestsPage } from './pages/MyRequestsPage';
@@ -20,7 +26,18 @@ import type {
   RefundRequest,
 } from './types/portal';
 
+type AuthScreen = 'customer-login' | 'customer-register' | 'admin-login';
+
 export function App() {
+  const { user, isLoading, logout } = useAuth();
+
+  const [authScreen, setAuthScreen] = useState<AuthScreen>(() => {
+    if (typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')) {
+      return 'admin-login';
+    }
+    return 'customer-login';
+  });
+
   const [currentPage, setCurrentPage] = useState<PortalPage>('home');
   const [presetReason, setPresetReason] = useState<RefundReason | undefined>(
     undefined
@@ -31,8 +48,71 @@ export function App() {
   const [requests, setRequests] = useState<RefundRequest[]>(
     MOCK_REFUND_REQUESTS
   );
-  const [customer, setCustomer] = useState<CustomerProfile>(MOCK_CUSTOMER);
+  const [customerProfile, setCustomerProfile] =
+    useState<CustomerProfile>(MOCK_CUSTOMER);
 
+  useEffect(() => {
+    if (user && user.role === 'CUSTOMER') {
+      setCustomerProfile((prev) => ({
+        ...prev,
+        id: user.id,
+        fullName: user.fullName,
+        email: user.email,
+        company: user.company ?? prev.company,
+        phone: user.phone ?? prev.phone,
+        location: user.location ?? prev.location,
+        tier: user.tier,
+        defaultPayoutMethod: user.defaultPayoutMethod,
+        backupPayoutMethod: user.backupPayoutMethod,
+      }));
+    }
+  }, [user]);
+
+  if (isLoading) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 text-[#0F172A]">
+        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-xs animate-pulse">
+          <ShieldCheck className="h-6 w-6" />
+        </div>
+        <p className="mt-3 text-sm font-medium text-slate-600">
+          Verifying your Worknoon session...
+        </p>
+      </div>
+    );
+  }
+
+  // Unauthenticated routes
+  if (!user) {
+    if (authScreen === 'customer-register') {
+      return (
+        <CustomerRegisterPage
+          onSwitchToLogin={() => setAuthScreen('customer-login')}
+        />
+      );
+    }
+
+    if (authScreen === 'admin-login') {
+      return (
+        <AdminLoginPage
+          onBackToCustomerLogin={() => setAuthScreen('customer-login')}
+        />
+      );
+    }
+
+    return (
+      <CustomerLoginPage
+        onSwitchToRegister={() => setAuthScreen('customer-register')}
+        onSwitchToAdmin={() => setAuthScreen('admin-login')}
+      />
+    );
+  }
+
+  // Protected ADMIN route
+  if (user.role === 'ADMIN') {
+    return <AdminDashboardPage />;
+  }
+
+  // Protected CUSTOMER portal
   const activeRequestCount = requests.filter(
     (r) => r.status === 'under_review' || r.status === 'action_required'
   ).length;
@@ -56,12 +136,13 @@ export function App() {
     <PortalLayout
       currentPage={currentPage}
       onNavigate={(page) => handleNavigate(page)}
-      customerName={customer.fullName}
+      onLogout={() => void logout()}
+      customerName={customerProfile.fullName}
       activeRequestCount={activeRequestCount}
     >
       {currentPage === 'home' && (
         <HomePage
-          customerName={customer.fullName}
+          customerName={customerProfile.fullName}
           categories={SUPPORT_CATEGORIES}
           recentRequests={requests}
           faqs={FAQ_ITEMS}
@@ -95,7 +176,10 @@ export function App() {
       )}
 
       {currentPage === 'profile' && (
-        <ProfilePage profile={customer} onUpdateProfile={setCustomer} />
+        <ProfilePage
+          profile={customerProfile}
+          onUpdateProfile={setCustomerProfile}
+        />
       )}
     </PortalLayout>
   );

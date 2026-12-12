@@ -3,6 +3,7 @@ import {
   FileText,
   HelpCircle,
   Home,
+  LogOut,
   Menu,
   RotateCcw,
   ShieldCheck,
@@ -14,6 +15,7 @@ import type { PortalPage } from '../../types/portal';
 interface NavbarProps {
   currentPage: PortalPage;
   onNavigate: (page: PortalPage) => void;
+  onLogout: () => void;
   customerName: string;
   activeRequestCount: number;
 }
@@ -28,6 +30,7 @@ interface NavItem {
 export function Navbar({
   currentPage,
   onNavigate,
+  onLogout,
   customerName,
   activeRequestCount,
 }: NavbarProps) {
@@ -135,6 +138,17 @@ export function Navbar({
 
           <button
             type="button"
+            onClick={onLogout}
+            aria-label="Sign out"
+            title="Sign out"
+            className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-[#0F172A] cursor-pointer"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            <span>Sign out</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
             aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
             className="inline-flex items-center justify-center rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-100 hover:text-[#0F172A] md:hidden cursor-pointer"
@@ -185,6 +199,17 @@ export function Navbar({
             >
               <User className="h-4 w-4" />
               <span>Customer Profile ({customerName})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onLogout();
+              }}
+              className="flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium text-rose-600 transition-colors hover:bg-rose-50 cursor-pointer"
+            >
+              <LogOut className="h-4 w-4" />
+              <span>Sign out</span>
             </button>
           </nav>
         </div>

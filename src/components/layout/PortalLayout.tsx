@@ -6,6 +6,7 @@ import { Navbar } from './Navbar';
 interface PortalLayoutProps {
   currentPage: PortalPage;
   onNavigate: (page: PortalPage) => void;
+  onLogout: () => void;
   customerName: string;
   activeRequestCount: number;
   children: ReactNode;
@@ -14,6 +15,7 @@ interface PortalLayoutProps {
 export function PortalLayout({
   currentPage,
   onNavigate,
+  onLogout,
   customerName,
   activeRequestCount,
   children,
@@ -23,6 +25,7 @@ export function PortalLayout({
       <Navbar
         currentPage={currentPage}
         onNavigate={onNavigate}
+        onLogout={onLogout}
         customerName={customerName}
         activeRequestCount={activeRequestCount}
       />

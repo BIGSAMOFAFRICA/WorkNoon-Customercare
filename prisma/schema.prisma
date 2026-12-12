@@ -1,0 +1,32 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  CUSTOMER
+  ADMIN
+}
+
+model User {
+  id                  String   @id @default(cuid())
+  email               String   @unique
+  passwordHash        String
+  fullName            String
+  company             String?
+  phone               String?
+  location            String?
+  tier                String   @default("Worknoon Standard")
+  defaultPayoutMethod String   @default("Original Payment Method")
+  backupPayoutMethod  String   @default("Worknoon Wallet Credit (Instant)")
+  role                UserRole @default(CUSTOMER)
+  isDemoAccount       Boolean  @default(false)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@index([role])
+}
