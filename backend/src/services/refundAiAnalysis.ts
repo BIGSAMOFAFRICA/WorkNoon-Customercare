@@ -19,6 +19,9 @@ export interface RefundAiInput {
 export interface RefundAiAnalysis {
   summary: string;
   detected_issue: string;
+  product_summary?: string;
+  complaint_summary?: string;
+  eligibility_observations?: string[];
   extracted_details: Record<string, string | number | boolean | null>;
   missing_information: string[];
   risk_flags: string[];
@@ -29,6 +32,9 @@ export interface RefundAiAnalysis {
 const aiAnalysisSchema = z.object({
   summary: z.string().min(1).max(1000),
   detected_issue: z.string().min(1).max(1000),
+  product_summary: z.string().max(1000).optional(),
+  complaint_summary: z.string().max(1000).optional(),
+  eligibility_observations: z.array(z.string().max(1000)).max(30).optional(),
   extracted_details: z.record(
     z.string(),
     z.union([z.string(), z.number(), z.boolean(), z.null()])

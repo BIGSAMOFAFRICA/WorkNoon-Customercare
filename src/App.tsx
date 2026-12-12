@@ -100,6 +100,8 @@ function mapRefundRecordToUi(r: RefundRecord): RefundRequest {
 
 export function App() {
   const { user, isLoading, logout } = useAuth();
+  const isAdminRoute =
+    typeof window !== 'undefined' && window.location.pathname.startsWith('/admin');
 
   const [authScreen, setAuthScreen] = useState<AuthScreen>(() => {
     if (typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')) {
@@ -123,6 +125,10 @@ export function App() {
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [ordersError, setOrdersError] = useState<string | null>(null);
+  const [refundChatLaunch, setRefundChatLaunch] = useState<{
+    requestNumber: string;
+    explanation: string;
+  } | null>(null);
 
   const loadCustomerData = useCallback(async () => {
     if (!user || user.role !== 'CUSTOMER') return;
@@ -178,6 +184,17 @@ export function App() {
     );
   }
 
+  if (isAdminRoute && user?.role !== 'ADMIN') {
+    return (
+      <AdminLoginPage
+        onBackToCustomerLogin={() => {
+          window.history.replaceState({}, '', '/');
+          window.location.reload();
+        }}
+      />
+    );
+  }
+
   // Unauthenticated routes
   if (!user) {
     if (authScreen === 'customer-register') {
@@ -228,6 +245,11 @@ export function App() {
     const mapped = mapRefundRecordToUi(refund);
     setRequests((prev) => [mapped, ...prev]);
     setSelectedRequestId(mapped.id);
+    setRefundChatLaunch({
+      requestNumber: refund.requestNumber,
+      explanation: refund.explanation,
+    });
+    setCurrentPage('support-chat');
   };
 
   return (
@@ -285,7 +307,12 @@ export function App() {
         />
       )}
 
-      {currentPage === 'support-chat' && <SupportChatPage />}
+      {currentPage === 'support-chat' && (
+        <SupportChatPage
+          initialRefund={refundChatLaunch}
+          onInitialPromptHandled={() => setRefundChatLaunch(null)}
+        />
+      )}
     </PortalLayout>
   );
 }

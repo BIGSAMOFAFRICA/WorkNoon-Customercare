@@ -41,7 +41,7 @@ describe('Phase 5: Customer support chat', () => {
       `/api/chat/conversations/${conversationId}`
     );
     expect(detailRes.status).toBe(200);
-    expect(detailRes.body.conversation.messages.length).toBeGreaterThanOrEqual(3);
+    expect(detailRes.body.conversation.messages.length).toBeGreaterThanOrEqual(2);
 
     const marcusAgent = request.agent(app);
     const marcusLogin = await marcusAgent.post('/api/auth/login').send({

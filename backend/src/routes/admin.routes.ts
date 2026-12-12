@@ -91,6 +91,7 @@ adminRouter.get('/dashboard/stats', async (_req: Request, res: Response) => {
       refundStatus: [
         { status: 'APPROVED', count: approvedRefunds },
         { status: 'DENIED', count: deniedRefunds },
+        { status: 'PENDING', count: pendingRefunds },
         { status: 'ESCALATED', count: escalatedRefunds },
       ],
       refundsOverTime: Object.entries(overTime).map(([date, count]) => ({ date, count })),
@@ -127,6 +128,7 @@ adminRouter.get('/refunds', async (req: Request, res: Response) => {
         ? {
             OR: [
               { requestNumber: { contains: search, mode: 'insensitive' } },
+              { orderId: { contains: search, mode: 'insensitive' } },
               { customer: { user: { fullName: { contains: search, mode: 'insensitive' } } } },
               { customer: { user: { email: { contains: search, mode: 'insensitive' } } } },
               { order: { orderNumber: { contains: search, mode: 'insensitive' } } },

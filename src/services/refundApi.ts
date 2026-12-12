@@ -36,6 +36,11 @@ export interface RefundRecord {
   aiRiskFlags: string[] | null;
   aiRecommendation: AiRecommendation | null;
   aiExplanation: string | null;
+  aiProductSummary: string | null;
+  aiComplaintSummary: string | null;
+  aiEligibilityObservations: string[] | null;
+  policyDecisionOutcome: DecisionOutcome | null;
+  policyDecisionExplanation: string | null;
   createdAt: string;
   updatedAt: string;
   order: {

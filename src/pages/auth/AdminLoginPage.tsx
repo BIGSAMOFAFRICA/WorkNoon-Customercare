@@ -17,7 +17,7 @@ interface AdminLoginPageProps {
 }
 
 export function AdminLoginPage({ onBackToCustomerLogin }: AdminLoginPageProps) {
-  const { loginAdmin } = useAuth();
+  const { loginAdmin, user } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -60,6 +60,11 @@ export function AdminLoginPage({ onBackToCustomerLogin }: AdminLoginPageProps) {
         </div>
 
         <Card padding="lg" className="space-y-5 border-slate-200">
+          {user?.role === 'CUSTOMER' && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-3 text-sm text-amber-900">
+              You are currently signed in as a customer. Sign in with an administrator account to open the Admin Console.
+            </div>
+          )}
           {error && (
             <div
               role="alert"

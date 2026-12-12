@@ -81,6 +81,9 @@ async function runRefundAiAnalysis(params: {
           aiRiskFlags: analysis.risk_flags,
           aiRecommendation: analysis.recommendation,
           aiExplanation: analysis.explanation,
+          aiProductSummary: analysis.product_summary ?? analysis.summary,
+          aiComplaintSummary: analysis.complaint_summary ?? analysis.summary,
+          aiEligibilityObservations: analysis.eligibility_observations ?? [],
         },
       }),
       prisma.auditLog.create({
@@ -223,14 +226,14 @@ refundsRouter.post('/', async (req: Request, res: Response) => {
           reason,
           explanation,
           requestedAmount: trustedAmount,
-          approvedAmount: policyResult.approvedAmount,
-          decisionOutcome: policyResult.decisionOutcome,
-          decisionExplanation: policyResult.decisionExplanation,
+          approvedAmount: null,
+          decisionOutcome: 'ESCALATED',
+          decisionExplanation: 'Awaiting administrator review. The deterministic policy assessment is available for the human reviewer.',
           policyRulesTriggered: policyResult.policyRulesTriggered,
-          requiresHumanReview: policyResult.requiresHumanReview,
-          humanReviewStatus: policyResult.requiresHumanReview
-            ? 'PENDING_REVIEW'
-            : 'NOT_REQUIRED',
+          requiresHumanReview: true,
+          humanReviewStatus: 'PENDING_REVIEW',
+          policyDecisionOutcome: policyResult.decisionOutcome,
+          policyDecisionExplanation: policyResult.decisionExplanation,
         },
         include: {
           order: { select: { orderNumber: true, orderDate: true, paymentMethod: true } },

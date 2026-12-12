@@ -263,7 +263,9 @@ export function SubmitRefundPage({
           : {
               icon: Clock,
               badge: 'bg-amber-50 text-amber-800 border-amber-200',
-              title: 'Escalated for Human Review',
+              title: submittedRefund.humanReviewStatus === 'PENDING_REVIEW'
+                ? 'Awaiting Human Review'
+                : 'Escalated for Human Review',
               iconColor: 'text-amber-600 bg-amber-50 border-amber-200',
             };
 
@@ -345,6 +347,9 @@ export function SubmitRefundPage({
 
           {submittedRefund.aiAnalysisStatus === 'AVAILABLE' ? (
             <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-4 text-sm space-y-3">
+              <p className="font-semibold text-indigo-900">
+                Gemini received and assessed your request
+              </p>
               <div className="flex items-center justify-between gap-3">
                 <p className="font-semibold text-indigo-900">Gemini AI Assessment</p>
                 <span className="rounded-full border border-indigo-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-indigo-700">

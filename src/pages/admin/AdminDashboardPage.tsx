@@ -26,6 +26,16 @@ function statusBadge(status: string) {
   return 'border-amber-200 bg-amber-50 text-amber-800';
 }
 
+function effectiveRefundStatus(refund: any) {
+  if (
+    refund.decisionOutcome === 'ESCALATED' &&
+    refund.humanReviewStatus === 'PENDING_REVIEW'
+  ) {
+    return 'PENDING';
+  }
+  return refund.decisionOutcome;
+}
+
 export function AdminDashboardPage() {
   const { user, logout } = useAuth();
   const [tab, setTab] = useState<Tab>('overview');
@@ -270,7 +280,7 @@ export function AdminDashboardPage() {
             <Card className="flex flex-col gap-3 sm:flex-row">
               <div className="relative flex-1">
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <input value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void loadRefunds()} placeholder="Search customer, email, refund ID..." className="w-full rounded-lg border border-slate-200 py-2.5 pl-9 pr-3 text-sm" />
+                <input value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void loadRefunds()} placeholder="Search customer, email, refund ID or order ID..." className="w-full rounded-lg border border-slate-200 py-2.5 pl-9 pr-3 text-sm" />
               </div>
               <select value={refundStatus} onChange={(e) => setRefundStatus(e.target.value)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm">
                 <option value="ALL">All statuses</option>
@@ -285,17 +295,18 @@ export function AdminDashboardPage() {
             <Card padding="none" className="overflow-x-auto">
               <table className="w-full min-w-[760px] text-left text-sm">
                 <thead className="border-b border-slate-100 bg-slate-50 text-xs text-slate-500">
-                  <tr><th className="px-4 py-3">Refund</th><th className="px-4 py-3">Customer</th><th className="px-4 py-3">Product</th><th className="px-4 py-3">Amount</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Submitted</th></tr>
+                  <tr><th className="px-4 py-3">Refund</th><th className="px-4 py-3">Customer</th><th className="px-4 py-3">Order / Product</th><th className="px-4 py-3">Reason</th><th className="px-4 py-3">Amount</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Submitted</th></tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {refunds.map((refund) => (
                     <tr key={refund.id} className="cursor-pointer hover:bg-slate-50" onClick={() => void openRefund(refund.id)}>
                       <td className="px-4 py-3 font-semibold">{refund.requestNumber}</td>
                       <td className="px-4 py-3"><p className="font-medium">{refund.customer?.user?.fullName}</p><p className="text-xs text-slate-500">{refund.customer?.user?.email}</p></td>
-                      <td className="px-4 py-3">{refund.product?.name}</td>
+                      <td className="px-4 py-3"><p className="font-medium">{refund.order?.orderNumber}</p><p className="text-xs text-slate-500">{refund.product?.name}</p></td>
+                      <td className="px-4 py-3 text-xs">{String(refund.reason).replaceAll('_', ' ')}</td>
                       <td className="px-4 py-3">${Number(refund.requestedAmount).toFixed(2)}</td>
-                      <td className="px-4 py-3"><span className={`rounded-full border px-2 py-1 text-[11px] font-semibold ${statusBadge(refund.decisionOutcome)}`}>{refund.decisionOutcome}</span></td>
-                      <td className="px-4 py-3 text-xs text-slate-500">{new Date(refund.createdAt).toLocaleDateString()}</td>
+                      <td className="px-4 py-3"><span className={`rounded-full border px-2 py-1 text-[11px] font-semibold ${statusBadge(effectiveRefundStatus(refund))}`}>{effectiveRefundStatus(refund)}</span></td>
+                      <td className="px-4 py-3 text-xs text-slate-500">{new Date(refund.createdAt).toLocaleString()}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -354,11 +365,14 @@ export function AdminDashboardPage() {
                 <h3 className="text-sm font-semibold">Gemini AI assessment</h3>
                 {selectedRefund.aiAnalysisStatus === 'AVAILABLE' ? (
                   <>
+                    {selectedRefund.aiProductSummary && <p className="text-xs"><span className="font-semibold">Product summary:</span> {selectedRefund.aiProductSummary}</p>}
+                    {selectedRefund.aiComplaintSummary && <p className="text-xs"><span className="font-semibold">Complaint summary:</span> {selectedRefund.aiComplaintSummary}</p>}
                     <p className="text-sm text-slate-600">{selectedRefund.aiSummary}</p>
                     <p className="text-xs"><span className="font-semibold">Detected issue:</span> {selectedRefund.aiDetectedIssue}</p>
                     <p className="text-xs"><span className="font-semibold">Recommendation:</span> {selectedRefund.aiRecommendation}</p>
                     {Array.isArray(selectedRefund.aiRiskFlags) && selectedRefund.aiRiskFlags.length > 0 && <p className="text-xs"><span className="font-semibold">Risk flags:</span> {selectedRefund.aiRiskFlags.join(', ')}</p>}
                     {Array.isArray(selectedRefund.aiMissingInformation) && selectedRefund.aiMissingInformation.length > 0 && <p className="text-xs"><span className="font-semibold">Missing information:</span> {selectedRefund.aiMissingInformation.join(', ')}</p>}
+                    {Array.isArray(selectedRefund.aiEligibilityObservations) && selectedRefund.aiEligibilityObservations.length > 0 && <p className="text-xs"><span className="font-semibold">Eligibility observations:</span> {selectedRefund.aiEligibilityObservations.join(', ')}</p>}
                     <p className="text-xs text-amber-700">Advisory only. Gemini never makes the final refund decision.</p>
                   </>
                 ) : (
@@ -368,6 +382,15 @@ export function AdminDashboardPage() {
               <Card className="space-y-2">
                 <h3 className="text-sm font-semibold">Deterministic policy evaluation</h3>
                 <p className="text-sm text-slate-600">{selectedRefund.decisionExplanation}</p>
+                {selectedRefund.policyDecisionOutcome && (
+                  <p className="text-xs text-slate-600">
+                    <span className="font-semibold">Policy assessment:</span>{' '}
+                    {selectedRefund.policyDecisionOutcome}
+                  </p>
+                )}
+                {selectedRefund.policyDecisionExplanation && (
+                  <p className="text-xs text-slate-600">{selectedRefund.policyDecisionExplanation}</p>
+                )}
                 <p className="text-xs text-slate-500">{selectedRefund.policyRulesTriggered?.join(', ')}</p>
                 <span className={`inline-flex rounded-full border px-2 py-1 text-[11px] font-semibold ${statusBadge(selectedRefund.decisionOutcome)}`}>{selectedRefund.decisionOutcome}</span>
               </Card>

@@ -7,7 +7,18 @@ import {
   type ChatMessageRecord,
 } from '../services/chatApi';
 
-export function SupportChatPage() {
+interface SupportChatPageProps {
+  initialRefund?: {
+    requestNumber: string;
+    explanation: string;
+  } | null;
+  onInitialPromptHandled?: () => void;
+}
+
+export function SupportChatPage({
+  initialRefund,
+  onInitialPromptHandled,
+}: SupportChatPageProps) {
   const [conversations, setConversations] = useState<ChatConversationRecord[]>([]);
   const [conversation, setConversation] = useState<ChatConversationRecord | null>(null);
   const [message, setMessage] = useState('');
@@ -15,6 +26,7 @@ export function SupportChatPage() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const initialPromptStarted = useRef(false);
 
   const selectConversation = (selected: ChatConversationRecord) => {
     setConversation(selected);
@@ -43,8 +55,55 @@ export function SupportChatPage() {
     }
   };
 
+  const startRefundChat = async () => {
+    if (!initialRefund || initialPromptStarted.current) return;
+    initialPromptStarted.current = true;
+    onInitialPromptHandled?.();
+    setError(null);
+    setLoading(true);
+    try {
+      const { conversation: created } = await chatApi.createConversation();
+      setConversation(created);
+      setConversations((prev) => [created, ...prev]);
+      setLoading(false);
+
+      const prompt = `I just submitted refund request ${initialRefund.requestNumber}. My complaint was: "${initialRefund.explanation}". Please acknowledge receipt using the information on my account, explain that the request is awaiting a human administrator's final decision, and tell me what to expect next. Do not approve or deny the refund.`;
+      const optimistic: ChatMessageRecord = {
+        id: `pending-${Date.now()}`,
+        role: 'USER',
+        content: prompt,
+        createdAt: new Date().toISOString(),
+      };
+      setConversation({ ...created, messages: [optimistic] });
+      setSending(true);
+
+      const result = await chatApi.sendMessage(created.id, prompt);
+      setConversation((current) =>
+        current?.id === created.id
+          ? {
+              ...current,
+              messages: [result.userMessage, result.assistantMessage],
+            }
+          : current
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to open AI support for your refund request.'
+      );
+    } finally {
+      setLoading(false);
+      setSending(false);
+    }
+  };
+
   useEffect(() => {
-    void loadChat();
+    if (initialRefund) {
+      void startRefundChat();
+    } else {
+      void loadChat();
+    }
   }, []);
 
   useEffect(() => {

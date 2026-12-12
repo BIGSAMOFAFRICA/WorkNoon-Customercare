@@ -61,19 +61,10 @@ chatRouter.post('/conversations', async (req: Request, res: Response) => {
     return;
   }
 
-  const welcome =
-    'Hi! I’m the WORKNOON support assistant. I can help with refund policies, your order history, and existing refund requests.';
-
   const conversation = await prisma.chatConversation.create({
     data: {
       customerId: customer.id,
       title: 'Customer support',
-      messages: {
-        create: {
-          role: 'ASSISTANT',
-          content: welcome,
-        },
-      },
     },
     include: {
       messages: {
@@ -157,34 +148,43 @@ chatRouter.post('/conversations/:id/messages', async (req: Request, res: Respons
     },
   });
 
-  const reply = await generateGeminiReply(
-    parsed.data.message,
-    recentMessages.map((message) => ({
-      role: message.role,
-      content: message.content,
-    })),
-    {
-      customerName: req.user!.fullName,
-      tier: req.user!.tier,
-      orders: orders.map((order) => ({
-        orderNumber: order.orderNumber,
-        orderDate: order.orderDate,
-        status: order.status,
-        total: order.total,
-        items: order.items.map((item) => ({
-          name: item.product.name,
-          sku: item.product.sku,
+  let reply: string;
+  try {
+    reply = await generateGeminiReply(
+      parsed.data.message,
+      recentMessages.map((message) => ({
+        role: message.role,
+        content: message.content,
+      })),
+      {
+        customerName: req.user!.fullName,
+        tier: req.user!.tier,
+        orders: orders.map((order) => ({
+          orderNumber: order.orderNumber,
+          orderDate: order.orderDate,
+          status: order.status,
+          total: order.total,
+          items: order.items.map((item) => ({
+            name: item.product.name,
+            sku: item.product.sku,
+          })),
         })),
-      })),
-      refunds: refunds.map((refund) => ({
-        requestNumber: refund.requestNumber,
-        status: refund.decisionOutcome,
-        explanation: refund.explanation,
-        requestedAmount: refund.requestedAmount,
-        decisionExplanation: refund.decisionExplanation,
-      })),
-    }
-  );
+        refunds: refunds.map((refund) => ({
+          requestNumber: refund.requestNumber,
+          status: refund.decisionOutcome,
+          explanation: refund.explanation,
+          requestedAmount: refund.requestedAmount,
+          decisionExplanation: refund.decisionExplanation,
+        })),
+      }
+    );
+  } catch (error) {
+    console.error('Gemini chat response failed:', error);
+    res.status(503).json({
+      error: 'Gemini is temporarily unavailable. Your message was saved. Please retry shortly.',
+    });
+    return;
+  }
 
   const assistantMessage = await prisma.chatMessage.create({
     data: {

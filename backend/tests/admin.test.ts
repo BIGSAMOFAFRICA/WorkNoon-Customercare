@@ -22,7 +22,7 @@ describe('Phase 6: Admin refund and customer management', () => {
       approvedRefunds: expect.any(Number),
       deniedRefunds: expect.any(Number),
       escalatedRefunds: expect.any(Number),
-    }, 30000);
+    });
 
     const refunds = await adminAgent.get('/api/admin/refunds');
     expect(refunds.status).toBe(200);

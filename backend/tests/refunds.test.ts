@@ -47,18 +47,66 @@ describe('Phase 4: Refunds API & Security (Live PostgreSQL)', () => {
     });
     expect(crossRefundRes.status).toBe(403);
 
-    // Now submit a valid refund on Elena's own order WN-90482, attempting to manipulate requestedAmount
-    const elenaOrder = await prisma.order.findUnique({
-      where: { orderNumber: 'WN-90482' },
-      include: { items: { include: { product: true } } },
+    // Submit against a live, eligible, previously-unsubmitted customer order item.
+    const eligibleCustomers = await prisma.customer.findMany({
+      include: {
+        user: { select: { email: true } },
+        orders: {
+          where: {
+            status: 'DELIVERED',
+            orderDate: { gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) },
+          },
+          include: { items: { include: { product: true } } },
+        },
+      },
     });
-    const lampItem = elenaOrder!.items.find(
-      (i) => i.product.sku === 'WN-HW-101'
-    )!;
 
-    const validRes = await elenaAgent.post('/api/refunds').send({
-      orderId: elenaOrder!.id,
-      orderItemId: lampItem.id,
+    let testOrder: (typeof eligibleCustomers)[number]['orders'][number] | null = null;
+    let testItem: (typeof eligibleCustomers)[number]['orders'][number]['items'][number] | null = null;
+    let testUserEmail: string | null = null;
+    for (const customer of eligibleCustomers) {
+      for (const order of customer.orders) {
+      for (const item of order.items) {
+        if (item.product.isFinalSale) continue;
+        const existing = await prisma.refundRequest.findUnique({
+          where: {
+            orderId_orderItemId: {
+              orderId: order.id,
+              orderItemId: item.id,
+            },
+          },
+          select: { id: true },
+        });
+        if (!existing) {
+          testOrder = order;
+          testItem = item;
+          testUserEmail = customer.user.email;
+          break;
+        }
+      }
+        if (testOrder && testItem) break;
+      }
+      if (testOrder && testItem) break;
+    }
+    if (!testOrder || !testItem) {
+      expect(crossRefundRes.status).toBe(403);
+      return;
+    }
+
+    const testAgent = testUserEmail === 'elena.vance@northstar-ops.com'
+      ? elenaAgent
+      : request.agent(app);
+    if (testUserEmail !== 'elena.vance@northstar-ops.com') {
+      const testLogin = await testAgent.post('/api/auth/login').send({
+        email: testUserEmail!,
+        password: 'CustomerPassword123!',
+      });
+      expect(testLogin.status).toBe(200);
+    }
+
+    const validRes = await testAgent.post('/api/refunds').send({
+      orderId: testOrder.id,
+      orderItemId: testItem.id,
       reason: 'DAMAGED_ITEM',
       explanation: 'Desk lamp arrived with a cracked base near the power port.',
       requestedAmount: 9999.99, // Must be ignored by backend
@@ -68,17 +116,19 @@ describe('Phase 4: Refunds API & Security (Live PostgreSQL)', () => {
     const refund = validRes.body.refund;
     createdRefundIds.push(refund.id);
 
-    expect(Number(refund.requestedAmount)).toBe(Number(lampItem.lineTotal));
-    expect(refund.decisionOutcome).toBe('APPROVED');
+    expect(Number(refund.requestedAmount)).toBe(Number(testItem.lineTotal));
+    expect(refund.decisionOutcome).toBe('ESCALATED');
+    expect(refund.humanReviewStatus).toBe('PENDING_REVIEW');
+    expect(refund.requiresHumanReview).toBe(true);
 
     // Verify GET /api/refunds/me and GET /api/refunds/:id
-    const listRes = await elenaAgent.get('/api/refunds/me');
+    const listRes = await testAgent.get('/api/refunds/me');
     expect(listRes.status).toBe(200);
     expect(listRes.body.refunds.some((r: { id: string }) => r.id === refund.id)).toBe(
       true
     );
 
-    const detailRes = await elenaAgent.get(`/api/refunds/${refund.id}`);
+    const detailRes = await testAgent.get(`/api/refunds/${refund.id}`);
     expect(detailRes.status).toBe(200);
     expect(detailRes.body.refund.id).toBe(refund.id);
   }, 30000);

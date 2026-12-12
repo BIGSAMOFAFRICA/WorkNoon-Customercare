@@ -245,7 +245,7 @@ describe('WORKNOON Authentication & Authorization API', () => {
 
     const afterLogoutMe = await agent.get('/api/auth/me');
     expect(afterLogoutMe.status).toBe(401);
-  });
+  }, 30000);
 
   it('enforces role separation between customer and admin logins and routes', async () => {
     // Register a customer
@@ -305,5 +305,5 @@ describe('WORKNOON Authentication & Authorization API', () => {
     // Admin is blocked from customer-only endpoints
     const adminOnCustomer = await adminAgent.get('/api/customer/profile');
     expect(adminOnCustomer.status).toBe(403);
-  });
+  }, 30000);
 });

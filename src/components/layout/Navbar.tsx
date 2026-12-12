@@ -40,7 +40,7 @@ export function Navbar({
   const navItems: NavItem[] = [
     { id: 'home', label: 'Home', icon: Home },
     { id: 'submit-refund', label: 'Request a Refund', icon: RotateCcw },
-    { id: 'support-chat', label: 'AI Support', icon: MessageCircle },
+    { id: 'support-chat', label: 'AI Customer Support', icon: MessageCircle },
     {
       id: 'my-requests',
       label: 'My Requests',

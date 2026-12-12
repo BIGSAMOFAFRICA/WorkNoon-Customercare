@@ -34,7 +34,7 @@ export async function generateGeminiReply(
   context: GeminiContext
 ): Promise<string> {
   if (!env.GEMINI_API_KEY) {
-    return 'The AI assistant is temporarily unavailable. Your conversation has been saved. You can view your order history and refund requests in the portal, or retry shortly.';
+    throw new Error('Gemini API key is not configured');
   }
 
   const ai = new GoogleGenAI({ apiKey: env.GEMINI_API_KEY });
@@ -90,22 +90,18 @@ Be concise, accurate, and helpful.`;
     },
   ];
 
-  try {
-    const response = await ai.models.generateContent({
-      model: env.GEMINI_MODEL,
-      contents: [...history, ...prompt],
-      config: {
-        systemInstruction,
-        temperature: 0.2,
-      },
-    });
+  const response = await ai.models.generateContent({
+    model: env.GEMINI_MODEL,
+    contents: [...history, ...prompt],
+    config: {
+      systemInstruction,
+      temperature: 0.2,
+    },
+  });
 
-    const text = response.text?.trim();
-    return text
-      ? safeText(text).slice(0, 4000)
-      : 'The AI assistant could not generate a response. Please retry, or use My Requests to check your refund status.';
-  } catch (error) {
-    console.error('Gemini generateContent error:', error);
-    return 'The AI assistant is temporarily unavailable. Your message has been saved. Please retry shortly or use My Requests to check existing refunds.';
+  const text = response.text?.trim();
+  if (!text) {
+    throw new Error('Gemini returned an empty response');
   }
+  return safeText(text).slice(0, 4000);
 }
