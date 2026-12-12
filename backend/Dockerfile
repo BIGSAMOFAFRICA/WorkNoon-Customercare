@@ -1,5 +1,9 @@
 FROM node:22-bookworm-slim
 
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends openssl \
+  && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -15,4 +19,4 @@ ENV PORT=4000
 EXPOSE 4000
 
 USER node
-CMD ["sh", "-c", "npx prisma migrate deploy --schema prisma/schema.prisma && npx tsx src/index.ts"]
+CMD ["sh", "-c", "npx prisma migrate deploy --schema prisma/schema.prisma && npx tsx prisma/seed.ts && npx tsx src/index.ts"]

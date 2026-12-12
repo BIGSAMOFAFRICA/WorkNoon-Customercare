@@ -215,7 +215,7 @@ Files:
 - `.dockerignore`
 - `nginx.conf`
 
-The Compose stack contains PostgreSQL, backend, and frontend. PostgreSQL data is stored in the named volume `worknoon_postgres_data`. Backend startup waits for PostgreSQL health and runs `prisma migrate deploy` before starting Express. Migrations are not reset, and synthetic seed data is not started automatically. Backend `DATABASE_URL` uses `db`, not `localhost`.
+The Compose stack contains PostgreSQL, backend, and frontend. PostgreSQL data is stored in the named volume `worknoon_postgres_data`. Backend startup waits for PostgreSQL health, runs `prisma migrate deploy`, and creates or updates the configured administrator from `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `ADMIN_NAME` before starting Express. This production seed does not add synthetic customer data. Migrations are not reset. Backend `DATABASE_URL` uses `db`, not `localhost`.
 
 After Docker Desktop is installed and running:
 
