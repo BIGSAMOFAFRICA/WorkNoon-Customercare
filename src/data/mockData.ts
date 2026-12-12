@@ -9,9 +9,9 @@ import type {
 
 export const MOCK_CUSTOMER: CustomerProfile = {
   id: 'CUS-84920',
-  fullName: 'Sam',
-  email: 'elena.vance@northstar-ops.com',
-  phone: '+1 (415) 890-3412',
+  fullName: 'Samuel olabisi',
+  email: 'olabisisamuelayomide@gmail.com',
+  phone: '+234 (808) 4131 270',
   company: 'Northstar Operations Ltd.',
   tier: 'Worknoon Plus Member',
   memberSince: 'March 2024',
