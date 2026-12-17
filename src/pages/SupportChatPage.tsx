@@ -61,8 +61,10 @@ export function SupportChatPage({
     onInitialPromptHandled?.();
     setError(null);
     setLoading(true);
+    let createdConversationId: string | null = null;
     try {
       const { conversation: created } = await chatApi.createConversation();
+      createdConversationId = created.id;
       setConversation(created);
       setConversations((prev) => [created, ...prev]);
       setLoading(false);
@@ -86,7 +88,34 @@ export function SupportChatPage({
             }
           : current
       );
+      setConversations((prev) =>
+        prev.map((item) =>
+          item.id === created.id
+            ? {
+                ...item,
+                title: prompt.slice(0, 48),
+                messages: [result.userMessage, result.assistantMessage],
+                updatedAt: result.assistantMessage.createdAt,
+              }
+            : item
+        )
+      );
     } catch (err) {
+      if (createdConversationId) {
+        setConversation((current) =>
+          current?.id === createdConversationId
+            ? { ...current, messages: [] }
+            : current
+        );
+        try {
+          const refreshed = await chatApi.getConversation(createdConversationId);
+          setConversation((current) =>
+            current?.id === createdConversationId ? refreshed.conversation : current
+          );
+        } catch {
+          // Preserve the original send error when conversation refresh also fails.
+        }
+      }
       setError(
         err instanceof Error
           ? err.message
@@ -111,6 +140,7 @@ export function SupportChatPage({
   }, [conversation?.messages.length, sending]);
 
   const startNewConversation = async () => {
+    if (sending) return;
     setLoading(true);
     setError(null);
     try {
@@ -127,6 +157,7 @@ export function SupportChatPage({
   const sendMessage = async () => {
     if (!conversation || !message.trim() || sending) return;
     const text = message.trim();
+    const conversationId = conversation.id;
     setMessage('');
     setSending(true);
     setError(null);
@@ -138,13 +169,15 @@ export function SupportChatPage({
       createdAt: new Date().toISOString(),
     };
     setConversation((prev) =>
-      prev ? { ...prev, messages: [...prev.messages, optimistic] } : prev
+      prev?.id === conversationId
+        ? { ...prev, messages: [...prev.messages, optimistic] }
+        : prev
     );
 
     try {
-      const result = await chatApi.sendMessage(conversation.id, text);
+      const result = await chatApi.sendMessage(conversationId, text);
       setConversation((prev) =>
-        prev
+        prev?.id === conversationId
           ? {
               ...prev,
               messages: [
@@ -155,15 +188,46 @@ export function SupportChatPage({
             }
           : prev
       );
+      setConversations((prev) =>
+        prev.map((item) =>
+          item.id === conversationId
+            ? {
+                ...item,
+                title: text.slice(0, 48),
+                messages: [
+                  ...item.messages.filter((message) => message.id !== optimistic.id),
+                  result.userMessage,
+                  result.assistantMessage,
+                ],
+                updatedAt: result.assistantMessage.createdAt,
+              }
+            : item
+        )
+      );
     } catch (err) {
       setConversation((prev) =>
-        prev
+        prev?.id === conversationId
           ? {
               ...prev,
               messages: prev.messages.filter((item) => item.id !== optimistic.id),
             }
           : prev
       );
+      try {
+        const refreshed = await chatApi.getConversation(conversationId);
+        setConversation((prev) =>
+          prev?.id === conversationId ? refreshed.conversation : prev
+        );
+        setConversations((prev) =>
+          prev.map((item) =>
+            item.id === conversationId
+              ? refreshed.conversation
+              : item
+          )
+        );
+      } catch {
+        // Preserve the original send error when conversation refresh also fails.
+      }
       setError(err instanceof Error ? err.message : 'Unable to send your message.');
     } finally {
       setSending(false);
@@ -179,7 +243,7 @@ export function SupportChatPage({
           <button
             type="button"
             onClick={() => void startNewConversation()}
-            disabled={loading}
+            disabled={loading || sending}
             className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-3.5 py-2.5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
           >
             <Plus className="h-4 w-4" />
