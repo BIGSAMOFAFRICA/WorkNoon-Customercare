@@ -87,7 +87,7 @@ authRouter.post('/register', authRateLimiter, async (req: Request, res: Response
     });
 
     const token = signAuthToken({ sub: user.id, role: user.role });
-    setAuthCookie(res, token);
+    setAuthCookie(res, token, user.role);
 
     res.status(201).json({ user });
   } catch (error) {
@@ -126,7 +126,7 @@ authRouter.post('/login', authRateLimiter, async (req: Request, res: Response) =
     }
 
     const token = signAuthToken({ sub: userRecord.id, role: userRecord.role });
-    setAuthCookie(res, token);
+    setAuthCookie(res, token, userRecord.role);
 
     const { passwordHash: _ignored, isDemoAccount: _demo, updatedAt: _u, ...safeUser } =
       userRecord;
@@ -168,7 +168,7 @@ authRouter.post('/admin/login', authRateLimiter, async (req: Request, res: Respo
     }
 
     const token = signAuthToken({ sub: userRecord.id, role: userRecord.role });
-    setAuthCookie(res, token);
+    setAuthCookie(res, token, userRecord.role);
 
     const { passwordHash: _ignored, isDemoAccount: _demo, updatedAt: _u, ...safeUser } =
       userRecord;

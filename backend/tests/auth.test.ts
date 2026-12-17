@@ -306,4 +306,41 @@ describe('WORKNOON Authentication & Authorization API', () => {
     const adminOnCustomer = await adminAgent.get('/api/customer/profile');
     expect(adminOnCustomer.status).toBe(403);
   }, 30000);
+
+  it('keeps customer and admin sessions separate in the same browser', async () => {
+    const agent = request.agent(app);
+    const customerLogin = await agent.post('/api/auth/register').send({
+      fullName: 'Portal Customer',
+      email: 'portal.customer@example.com',
+      password: 'CustomerPassword123!',
+    });
+    expect(customerLogin.status).toBe(201);
+
+    const adminLogin = await agent.post('/api/auth/admin/login').send({
+      email: 'admin@worknoon.com',
+      password: 'AdminPassword123!',
+    });
+    expect(adminLogin.status).toBe(200);
+
+    const customerLoginAgain = await agent.post('/api/auth/login').send({
+      email: 'portal.customer@example.com',
+      password: 'CustomerPassword123!',
+    });
+    expect(customerLoginAgain.status).toBe(200);
+
+    const adminDashboard = await agent.get('/api/admin/dashboard');
+    expect(adminDashboard.status).toBe(200);
+
+    const customerSession = await agent
+      .get('/api/auth/me')
+      .set('X-Worknoon-Auth-Scope', 'customer');
+    expect(customerSession.status).toBe(200);
+    expect(customerSession.body.user.role).toBe('CUSTOMER');
+
+    const adminSession = await agent
+      .get('/api/auth/me')
+      .set('X-Worknoon-Auth-Scope', 'admin');
+    expect(adminSession.status).toBe(200);
+    expect(adminSession.body.user.role).toBe('ADMIN');
+  });
 });

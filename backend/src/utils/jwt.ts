@@ -3,6 +3,7 @@ import jwt, { type SignOptions } from 'jsonwebtoken';
 import { env, isProduction } from '../config/env.ts';
 
 export const AUTH_COOKIE_NAME = 'worknoon_session';
+export const ADMIN_AUTH_COOKIE_NAME = 'worknoon_admin_session';
 
 export interface AuthTokenPayload {
   sub: string;
@@ -49,15 +50,22 @@ export function getAuthCookieOptions(): CookieOptions {
   };
 }
 
-export function setAuthCookie(res: Response, token: string): void {
-  res.cookie(AUTH_COOKIE_NAME, token, getAuthCookieOptions());
+export function setAuthCookie(
+  res: Response,
+  token: string,
+  role: 'CUSTOMER' | 'ADMIN'
+): void {
+  const cookieName = role === 'ADMIN' ? ADMIN_AUTH_COOKIE_NAME : AUTH_COOKIE_NAME;
+  res.cookie(cookieName, token, getAuthCookieOptions());
 }
 
 export function clearAuthCookie(res: Response): void {
-  res.clearCookie(AUTH_COOKIE_NAME, {
+  const options: CookieOptions = {
     httpOnly: true,
     secure: env.COOKIE_SECURE ?? isProduction,
     sameSite: 'lax',
     path: '/',
-  });
+  };
+  res.clearCookie(AUTH_COOKIE_NAME, options);
+  res.clearCookie(ADMIN_AUTH_COOKIE_NAME, options);
 }

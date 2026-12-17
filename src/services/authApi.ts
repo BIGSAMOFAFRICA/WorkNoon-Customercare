@@ -45,6 +45,13 @@ export const authApi = {
   getSession(): Promise<{ user: AuthUser }> {
     return requestJson<{ user: AuthUser }>('/api/auth/me', {
       method: 'GET',
+      headers: {
+        'X-Worknoon-Auth-Scope':
+          typeof window !== 'undefined' &&
+          window.location.pathname.startsWith('/admin')
+            ? 'admin'
+            : 'customer',
+      },
     });
   },
 

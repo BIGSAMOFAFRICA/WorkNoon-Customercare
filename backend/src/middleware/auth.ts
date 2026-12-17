@@ -1,6 +1,10 @@
 import type { NextFunction, Request, Response } from 'express';
 import { prisma } from '../lib/prisma.ts';
-import { AUTH_COOKIE_NAME, verifyAuthToken } from '../utils/jwt.ts';
+import {
+  ADMIN_AUTH_COOKIE_NAME,
+  AUTH_COOKIE_NAME,
+  verifyAuthToken,
+} from '../utils/jwt.ts';
 
 export interface AuthenticatedUser {
   id: string;
@@ -30,7 +34,14 @@ export async function requireAuth(
   next: NextFunction
 ): Promise<void> {
   try {
-    const token = req.cookies?.[AUTH_COOKIE_NAME];
+    const adminSession =
+      req.baseUrl === '/api/admin' ||
+      req.baseUrl.startsWith('/api/admin/') ||
+      (req.baseUrl === '/api/auth' &&
+        req.get('x-worknoon-auth-scope') === 'admin');
+    const token = adminSession
+      ? req.cookies?.[ADMIN_AUTH_COOKIE_NAME] ?? req.cookies?.[AUTH_COOKIE_NAME]
+      : req.cookies?.[AUTH_COOKIE_NAME] ?? req.cookies?.[ADMIN_AUTH_COOKIE_NAME];
     if (!token || typeof token !== 'string') {
       res.status(401).json({ error: 'Authentication required' });
       return;

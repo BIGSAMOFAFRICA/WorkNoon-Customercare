@@ -54,6 +54,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const loginAdmin = async (input: LoginInput): Promise<AuthUser> => {
     const { user: adminUser } = await authApi.loginAdmin(input);
+    if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/admin')) {
+      window.history.replaceState({}, '', '/admin');
+    }
     setUser(adminUser);
     return adminUser;
   };
