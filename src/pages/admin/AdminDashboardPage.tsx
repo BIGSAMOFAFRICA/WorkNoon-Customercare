@@ -72,9 +72,11 @@ export function AdminDashboardPage() {
     }
   };
 
-  const loadRefunds = async (targetPage = refundPage) => {
-    setLoading(true);
-    setError(null);
+  const loadRefunds = async (targetPage = refundPage, quiet = false) => {
+    if (!quiet) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const data = await adminApi.listRefunds(
         search,
@@ -89,7 +91,7 @@ export function AdminDashboardPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load refunds');
     } finally {
-      setLoading(false);
+      if (!quiet) setLoading(false);
     }
   };
 
@@ -112,6 +114,27 @@ export function AdminDashboardPage() {
     if (tab === 'customers') void loadCustomers();
   }, [tab]);
 
+  useEffect(() => {
+    if (tab !== 'refunds') return;
+    const interval = window.setInterval(() => {
+      void loadRefunds(refundPage, true);
+      const selectedId = selectedRefund?.id;
+      if (selectedId) {
+        void adminApi
+          .getRefund(selectedId)
+          .then(({ refund }) => {
+            setSelectedRefund((current: any) =>
+              current?.id === selectedId ? refund : current
+            );
+          })
+          .catch((err) => {
+            setError(err instanceof Error ? err.message : 'Unable to refresh refund details');
+          });
+      }
+    }, 15000);
+    return () => window.clearInterval(interval);
+  }, [tab, refundPage, refundStatus, refundSort, search, selectedRefund?.id]);
+
   const openRefund = async (id: string) => {
     setError(null);
     try {
@@ -131,6 +154,25 @@ export function AdminDashboardPage() {
       setSelectedCustomer({ ...data.customer, refundCounts: data.refundCounts });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load customer');
+    }
+  };
+
+  const requestAiAssessment = async () => {
+    if (!selectedRefund) return;
+    setLoading(true);
+    setError(null);
+    setSuccessMessage(null);
+    try {
+      const { refund } = await adminApi.requestRefundAiAssessment(selectedRefund.id);
+      setSelectedRefund(refund);
+      await loadRefunds(refundPage, true);
+      setSuccessMessage(
+        `AI assessment completed for ${refund.requestNumber}. Its recommendation is advisory; an administrator must make the final decision.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to request AI assessment');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -347,6 +389,13 @@ export function AdminDashboardPage() {
               <Button onClick={() => void loadRefunds(1)} disabled={loading}>
                 <Search className="h-4 w-4" /> Search
               </Button>
+              <Button
+                variant="secondary"
+                onClick={() => void loadRefunds(refundPage)}
+                disabled={loading}
+              >
+                <RefreshCcw className="h-4 w-4" /> Refresh
+              </Button>
             </Card>
 
             <Card padding="none" className="overflow-x-auto">
@@ -508,6 +557,20 @@ export function AdminDashboardPage() {
                 ) : (
                   <p className="text-sm text-slate-500">{selectedRefund.aiAnalysisStatus === 'FAILED' ? 'AI analysis unavailable.' : 'AI analysis is still processing.'}</p>
                 )}
+                {selectedRefund.requiresHumanReview && selectedRefund.humanReviewStatus !== 'REVIEWED' && (
+                  <div className="space-y-2 border-t border-slate-100 pt-3">
+                    <p className="text-xs text-slate-500">
+                      Request a fresh AI recommendation for this case. It does not approve or deny the refund.
+                    </p>
+                    <Button
+                      variant="secondary"
+                      onClick={() => void requestAiAssessment()}
+                      disabled={loading || selectedRefund.aiAnalysisStatus === 'ANALYSING' || selectedRefund.aiAnalysisStatus === 'EXTRACTING'}
+                    >
+                      {selectedRefund.aiAnalysisStatus === 'AVAILABLE' ? 'Refresh AI assessment' : 'Request AI assessment'}
+                    </Button>
+                  </div>
+                )}
               </Card>
               <Card className="space-y-2">
                 <h3 className="text-sm font-semibold">Deterministic policy evaluation</h3>
@@ -534,10 +597,13 @@ export function AdminDashboardPage() {
               {selectedRefund.requiresHumanReview && selectedRefund.humanReviewStatus !== 'REVIEWED' && (
                 <Card className="space-y-3">
                   <h3 className="text-sm font-semibold">Human review</h3>
+                  <p className="text-xs text-slate-500">
+                    Approving records the approved amount; it does not initiate a payment transfer.
+                  </p>
                   <textarea value={reviewReason} onChange={(e) => setReviewReason(e.target.value)} placeholder="Decision note, rejection reason, escalation reason, or information requested..." rows={3} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
                   <textarea value={reviewNotes} onChange={(e) => setReviewNotes(e.target.value)} placeholder="Internal administrative notes (optional)" rows={2} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
                   <div className="flex flex-wrap gap-2">
-                    <Button onClick={() => void review('APPROVE')} disabled={loading}><CheckCircle2 className="h-4 w-4" /> Approve</Button>
+                    <Button onClick={() => void review('APPROVE')} disabled={loading}><CheckCircle2 className="h-4 w-4" /> Approve refund</Button>
                     <Button variant="secondary" onClick={() => void review('DENY')} disabled={loading}><Ban className="h-4 w-4" /> Deny</Button>
                     <Button variant="secondary" onClick={() => void review('ESCALATE')} disabled={loading}>Escalate</Button>
                     <Button variant="secondary" onClick={() => void review('REQUEST_INFO')} disabled={loading}>Request information</Button>

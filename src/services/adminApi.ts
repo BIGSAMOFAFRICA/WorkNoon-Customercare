@@ -68,6 +68,12 @@ export const adminApi = {
   getRefund(id: string) {
     return adminFetch<{ refund: any }>(`/api/admin/refunds/${encodeURIComponent(id)}`);
   },
+  requestRefundAiAssessment(id: string) {
+    return adminFetch<{ refund: any }>(
+      `/api/admin/refunds/${encodeURIComponent(id)}/ai-assessment`,
+      { method: 'POST' }
+    );
+  },
   reviewRefund(id: string, body: { action: 'APPROVE' | 'DENY' | 'ESCALATE' | 'REQUEST_INFO'; reason?: string; notes?: string }) {
     return adminFetch<{ refund: any }>(`/api/admin/refunds/${encodeURIComponent(id)}/review`, {
       method: 'PATCH',

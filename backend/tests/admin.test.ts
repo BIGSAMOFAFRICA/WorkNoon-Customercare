@@ -1,7 +1,15 @@
 import request from 'supertest';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.ts';
 import { prisma } from '../src/lib/prisma.ts';
+
+const { analyseRefundMock } = vi.hoisted(() => ({
+  analyseRefundMock: vi.fn(),
+}));
+
+vi.mock('../src/services/refundAiAnalysis.ts', () => ({
+  analyseRefundWithGemini: analyseRefundMock,
+}));
 
 const app = createApp();
 
@@ -136,6 +144,24 @@ describe('Phase 6: Admin refund and customer management', () => {
     };
 
     const approveTarget = await createPendingRefund('approval');
+    const aiTarget = await createPendingRefund('AI assessment');
+    analyseRefundMock.mockResolvedValue({
+      summary: 'The complaint describes a damaged item.',
+      detected_issue: 'Physical damage',
+      extracted_details: { item_condition: 'damaged' },
+      missing_information: [],
+      risk_flags: [],
+      recommendation: 'APPROVE',
+      explanation: 'The complaint is consistent with the requested refund reason.',
+    });
+    const aiAssessment = await adminAgent
+      .post(`/api/admin/refunds/${aiTarget.id}/ai-assessment`)
+      .send();
+    expect(aiAssessment.status).toBe(200);
+    expect(aiAssessment.body.refund.aiAnalysisStatus).toBe('AVAILABLE');
+    expect(aiAssessment.body.refund.aiRecommendation).toBe('APPROVE');
+    expect(aiAssessment.body.refund.decisionOutcome).toBe('PENDING_REVIEW');
+
     const approve = await adminAgent
       .patch(`/api/admin/refunds/${approveTarget.id}/review`)
       .send({ action: 'APPROVE', reason: 'Reviewed damage evidence.' });
@@ -213,6 +239,7 @@ describe('Phase 6: Admin refund and customer management', () => {
         'ADMIN_DENIED_REFUND',
         'ADMIN_ESCALATED_REFUND',
         'ADMIN_REQUESTED_ADDITIONAL_INFORMATION',
+        'ADMIN_REQUESTED_GEMINI_REFUND_ASSESSMENT',
       ])
     );
   }, 30000);

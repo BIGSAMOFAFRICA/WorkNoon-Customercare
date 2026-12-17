@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma.ts';
 import { requireAuth, requireRole } from '../middleware/auth.ts';
 import { evaluateRefundPolicy } from '../services/refundPolicy.ts';
+import { analyseRefundWithGemini } from '../services/refundAiAnalysis.ts';
 
 export const adminRouter = Router();
 
@@ -240,6 +241,121 @@ adminRouter.get('/refunds/:id', async (req: Request, res: Response) => {
   }
 
   res.status(200).json({ refund });
+});
+
+adminRouter.post('/refunds/:id/ai-assessment', async (req: Request, res: Response) => {
+  const id = String(req.params.id);
+  const refund = await prisma.refundRequest.findFirst({
+    where: { OR: [{ id }, { requestNumber: id }] },
+    include: {
+      customer: { include: { user: { select: { fullName: true } } } },
+      order: true,
+      product: true,
+    },
+  });
+
+  if (!refund) {
+    res.status(404).json({ error: 'Refund request not found' });
+    return;
+  }
+  if (!refund.requiresHumanReview || refund.humanReviewStatus === 'REVIEWED') {
+    res.status(409).json({ error: 'AI assessment is only available for requests awaiting human review' });
+    return;
+  }
+  if (refund.aiAnalysisStatus === 'ANALYSING' || refund.aiAnalysisStatus === 'EXTRACTING') {
+    res.status(409).json({ error: 'AI assessment is already in progress' });
+    return;
+  }
+
+  const claimed = await prisma.refundRequest.updateMany({
+    where: {
+      id: refund.id,
+      requiresHumanReview: true,
+      humanReviewStatus: 'PENDING_REVIEW',
+      aiAnalysisStatus: refund.aiAnalysisStatus,
+    },
+    data: { aiAnalysisStatus: 'ANALYSING' },
+  });
+  if (claimed.count === 0) {
+    res.status(409).json({ error: 'This refund changed and must be reloaded' });
+    return;
+  }
+
+  try {
+    const analysis = await analyseRefundWithGemini({
+      customerName: refund.customer.user.fullName,
+      reason: refund.reason,
+      explanation: refund.explanation,
+      orderNumber: refund.order.orderNumber,
+      orderDate: refund.order.orderDate.toISOString(),
+      orderStatus: refund.order.status,
+      productName: refund.product.name,
+      productSku: refund.product.sku,
+      productCategory: refund.product.category,
+      isFinalSale: refund.product.isFinalSale,
+      requestedAmount: Number(refund.requestedAmount),
+    });
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const record = await tx.refundRequest.update({
+        where: { id: refund.id },
+        data: {
+          aiAnalysisStatus: 'AVAILABLE',
+          aiAnalyzedAt: new Date(),
+          aiSummary: analysis.summary,
+          aiDetectedIssue: analysis.detected_issue,
+          aiExtractedDetails: analysis.extracted_details,
+          aiMissingInformation: analysis.missing_information,
+          aiRiskFlags: analysis.risk_flags,
+          aiRecommendation: analysis.recommendation,
+          aiExplanation: analysis.explanation,
+          aiProductSummary: analysis.product_summary ?? analysis.summary,
+          aiComplaintSummary: analysis.complaint_summary ?? analysis.summary,
+          aiEligibilityObservations: analysis.eligibility_observations ?? [],
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          refundRequestId: refund.id,
+          customerId: refund.customerId,
+          action: 'ADMIN_REQUESTED_GEMINI_REFUND_ASSESSMENT',
+          policyRulesTriggered: refund.policyRulesTriggered,
+          details: `Advisory recommendation: ${analysis.recommendation}. No refund decision was made.`,
+          adminId: req.user!.id,
+          adminName: req.user!.fullName,
+        },
+      });
+      return record;
+    });
+    res.status(200).json({ refund: updated });
+  } catch (error) {
+    console.error('Admin Gemini refund assessment failed:', error);
+    await prisma.$transaction([
+      prisma.refundRequest.update({
+        where: { id: refund.id },
+        data: {
+          aiAnalysisStatus: 'FAILED',
+          aiAnalyzedAt: new Date(),
+          aiSummary: null,
+          aiDetectedIssue: null,
+          aiRecommendation: null,
+          aiExplanation: 'Gemini AI analysis is unavailable. An administrator must make the final decision.',
+        },
+      }),
+      prisma.auditLog.create({
+        data: {
+          refundRequestId: refund.id,
+          customerId: refund.customerId,
+          action: 'ADMIN_GEMINI_REFUND_ASSESSMENT_FAILED',
+          policyRulesTriggered: refund.policyRulesTriggered,
+          details: 'Gemini unavailable or returned invalid analysis.',
+          adminId: req.user!.id,
+          adminName: req.user!.fullName,
+        },
+      }),
+    ]);
+    res.status(503).json({ error: 'AI assessment is unavailable. You can retry or make a decision using the available request details.' });
+  }
 });
 
 const reviewSchema = z.object({
